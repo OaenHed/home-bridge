@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Deliberately empty of form-factor requirements. The phone build is
+         the shared manifest and nothing else: if it needs something the car
+         build does not, the two have drifted and the rehearsal is worthless. -->
+
+</manifest>

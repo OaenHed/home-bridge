@@ -1,0 +1,35 @@
+# Secrets - never commit these.
+bridge/config.toml
+car/bridge.properties
+
+# The release signing key and its passwords. Losing this keystore means
+# never being able to update the published app again - Play identifies an
+# app by its signature, so a new key is a new listing. Back it up
+# somewhere that is not this machine.
+car/keystore.properties
+*.jks
+*.keystore
+
+# Bridge runtime state. Hashes rather than secrets, but it describes which
+# devices can open a particular garage and when each last did - local
+# state, not source.
+bridge/devices.json
+bridge/activity.json
+bridge/phrase.json
+bridge/devstate/
+*.tmp
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Android / Gradle
+car/.gradle/
+car/build/
+car/app/build/
+car/local.properties
+
+# Visual Studio
+.vs/

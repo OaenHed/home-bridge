@@ -1,0 +1,112 @@
+package com.bradallan.garagedoor.config
+
+import com.bradallan.garagedoor.BuildConfig
+import com.bradallan.garagedoor.R
+
+/**
+ * The section itself: what it is called, and what it talks to.
+ *
+ * Not a HomeConfigurable - it is not a button, has no slot and no geofence.
+ * It is a Configurable, so the settings screen lists it alongside the
+ * devices without caring about the difference.
+ *
+ * The bridge address and token default to BuildConfig, which is a
+ * developer convenience only. A build meant for anyone else ships those
+ * empty, the fields come up blank, and the owner enters their own. Nothing
+ * about one house is compiled into the APK.
+ */
+class SectionConfig(
+    store: SettingsStore,
+    defaultTitle: String,
+    override val heading: String
+) : ConfigurableBase(ID, store) {
+
+    override val glyph: Int = R.drawable.ic_house_badge
+
+    private val titleSetting =
+        TextSetting(key("title"), R.string.setting_section_title, store, defaultTitle)
+
+    private val addressSetting = TextSetting(
+        key = key("address"),
+        label = R.string.setting_bridge_address,
+        store = store,
+        fallback = BuildConfig.BRIDGE_BASE_URL,
+        hint = R.string.setting_bridge_address_hint
+    )
+
+    private val tokenSetting = TextSetting(
+        key = key("token"),
+        label = R.string.setting_bridge_token,
+        store = store,
+        fallback = BuildConfig.BRIDGE_TOKEN,
+        hint = R.string.setting_bridge_token_hint,
+        secret = true
+    )
+
+    /** What the badge says. "Home" until somebody decides otherwise. */
+    val title: String
+        get() = titleSetting.value
+
+    /** Comma-separated; BridgeClient tries them in order. */
+    val baseUrl: String
+        get() = addressSetting.value
+
+    val token: String
+        get() = tokenSetting.value
+
+    /** Nothing works until there is somewhere to call. */
+    val isConfigured: Boolean
+        get() = baseUrl.isNotBlank()
+
+    private val ownerSetting = TextSetting(key("owner"), R.string.enrol_owner, store)
+
+    /**
+     * Who this install was enrolled as. Not a secret, and not editable
+     * here: changing it would make the name shown disagree with the name
+     * the bridge has on the token, and the bridge's copy is the one that
+     * appears in the log. Re-enrol to change it.
+     */
+    val owner: String
+        get() = ownerSetting.value
+
+    /**
+     * Whether this install can talk to the bridge at all.
+     *
+     * Keyed on the TOKEN, not on the owner's name. A device enrolled
+     * before names were collected has a perfectly good credential and no
+     * label, and telling it that it is not enrolled would send somebody to
+     * re-enrol something that already works.
+     */
+    val isEnrolled: Boolean
+        get() = token.isNotBlank()
+
+    /**
+     * Store a token this device was just given.
+     *
+     * Written through the same setting the field edits, so enrolling and
+     * typing end up in exactly one place. The value is never returned,
+     * logged or shown - it goes from the bridge into settings and stops
+     * there.
+     */
+    fun adoptToken(token: String, owner: String) {
+        tokenSetting.set(token)
+        ownerSetting.set(owner)
+    }
+
+    /**
+     * The token is NOT offered for editing, deliberately.
+     *
+     * Enrolling fetches one and stores it; there is no longer a reason for
+     * anybody to type a 43-character secret into a form, and a box that
+     * invites it is a standing suggestion to paste credentials into a
+     * screen. It is still read on every request - see BridgeClient - it is
+     * simply not something this screen lets you touch.
+     */
+    override fun settings(): List<Setting> {
+        return listOf(titleSetting, addressSetting)
+    }
+
+    private companion object {
+        const val ID = "section"
+    }
+}

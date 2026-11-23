@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sampled from docs/reference/polestar4-home-screen.png so the tile sits
+     on that screen rather than on top of it. -->
+<resources>
+    <color name="car_background">#FF101418</color>
+
+    <color name="polestar_tile">#FF17191B</color>
+    <color name="polestar_badge_yellow">#FFFAEF45</color>
+    <color name="polestar_title">#FFEEEEF0</color>
+    <color name="polestar_subtitle">#FF8A8A8C</color>
+    <color name="polestar_icon">#FFEEEEF0</color>
+    <color name="polestar_accent">#FFF47607</color>
+    <!-- Stopped partway: not a fault, but neither open nor shut. -->
+    <color name="polestar_warning">#FFFAEF45</color>
+    <!-- Unreachable, or a close that did not complete. -->
+    <color name="polestar_fault">#FFE5484D</color>
+    <!-- Withheld while driving: present and legible, but inert. Dim rather
+         than coloured, because a greyed control is not reporting anything
+         about itself - it is reporting about the car. -->
+    <color name="polestar_disabled">#FF4A4C4F</color>
+
+    <color name="ic_launcher_background">#FFFAEF45</color>
+</resources>

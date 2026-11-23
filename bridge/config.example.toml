@@ -1,0 +1,69 @@
+# Copy to config.toml and fill in. config.toml holds secrets - keep it out of
+# source control, and chmod 600 it on the Pi.
+
+[bridge]
+# Generate with:  python -m garagebridge new-token
+# May also be supplied as the GARAGEBRIDGE_TOKEN environment variable, which
+# takes precedence and is the better choice under systemd.
+api_token = ""
+
+# Bind to localhost only. The car reaches the bridge through Tailscale or a
+# Cloudflare Tunnel, never through a port forward on your router.
+bind_host = "127.0.0.1"
+bind_port = 8420
+
+# How long your door takes to travel end to end. Time it, then add a second
+# or two. Too short and a healthy open gets reported as stalled.
+# Measured with a stopwatch on the real door, not taken from the Meross
+# app - its dropdown only offers multiples of five, so it cannot express
+# a door that takes 12.5 seconds.
+#
+# open_seconds is the one that matters. Nothing corrects it, and it decides
+# whether the next press stops the door or closes it. Set it slightly SHORT
+# of the measured time: guessing short means a press stops a door still
+# moving, guessing long means a press meant to stop it closes it instead.
+#
+# close_seconds only decides when a close is overdue - the reed switch
+# reports the real arrival - so it does not need to be precise.
+open_seconds = 12.0
+close_seconds = 11.0
+
+# Extra slack before a close that has not landed is called a reversal.
+close_grace_seconds = 5.0
+
+# Background polling. 0 disables it, which is the default and almost always
+# right: the sensor is read at the top of every request and before every
+# press, so decisions are never made on a stale reading. Set a value only if
+# you want an unattended close failure to appear in the journal when it
+# happens rather than at the next read.
+poll_seconds = 0.0
+
+# Run against a fake door. Leave true until the MSG100 is wired up.
+simulate = true
+
+# Delete `simulate` (or set it false) and fill this in once the hardware is here.
+# [meross]
+# host = "192.168.1.50"        # give the MSG100 a DHCP reservation first
+# device_key = ""              # python -m garagebridge fetch-key
+# device_uuid = ""             # printed by the same command
+# channel = 0                  # MSG100 drives door channel 0, confirmed on fw 7.1.1
+#
+# Optional but recommended. With a MAC, the bridge re-finds the device
+# whenever its address stops answering, so a changed DHCP lease heals itself
+# and no router reservation is needed.
+# device_mac = "c4:e7:ae:2b:f1:49"
+
+# Who may ask the bridge for a device token of its own.
+#
+# Enrolment is refused from loopback ALWAYS, which is what makes it
+# impossible through a tunnel - a tunnel connects over 127.0.0.1, so every
+# request from the public internet looks local and is rejected on sight.
+#
+# enrol_networks: which addresses may ask. Empty means any private address.
+# enrol_challenge: a phrase the device must also present. Empty means the
+#   network check alone decides. Set one if the wifi password has ever been
+#   given out - otherwise anybody who has it can mint a credential that
+#   then works from anywhere.
+#
+# enrol_networks = ["192.168.1.0/24"]
+# enrol_challenge = "something only the household knows"

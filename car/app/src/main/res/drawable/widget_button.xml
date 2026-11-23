@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A moderate radius, not a pill. 999dp reads as a full circle once the
+     tile is as tall as it is wide, which is exactly the shape the Polestar
+     home view gives a quadrant. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#7FD1AE" />
+    <corners android:radius="36dp" />
+</shape>

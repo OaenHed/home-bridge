@@ -1,0 +1,70 @@
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003" ToolsVersion="4.0">
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <SchemaVersion>2.0</SchemaVersion>
+    <ProjectGuid>6e650ed6-84c9-4891-8024-9b563a80405f</ProjectGuid>
+    <ProjectHome>.</ProjectHome>
+    <StartupFile>GarageDoorOpener.py</StartupFile>
+    <SearchPath>bridge\</SearchPath>
+    <WorkingDirectory>.</WorkingDirectory>
+    <OutputPath>.</OutputPath>
+    <Name>GarageDoorOpener</Name>
+    <RootNamespace>GarageDoorOpener</RootNamespace>
+    <TestFramework>Pytest</TestFramework>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
+    <DebugSymbols>true</DebugSymbols>
+    <EnableUnmanagedDebugging>false</EnableUnmanagedDebugging>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">
+    <DebugSymbols>true</DebugSymbols>
+    <EnableUnmanagedDebugging>false</EnableUnmanagedDebugging>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="GarageDoorOpener.py" />
+    <Compile Include="tools\garagectl.py" />
+    <Compile Include="bridge\garagebridge\__init__.py" />
+    <Compile Include="bridge\garagebridge\__main__.py" />
+    <Compile Include="bridge\garagebridge\api.py" />
+    <Compile Include="bridge\garagebridge\auth.py" />
+    <Compile Include="bridge\garagebridge\config.py" />
+    <Compile Include="bridge\garagebridge\controller.py" />
+    <Compile Include="bridge\garagebridge\device.py" />
+    <Compile Include="bridge\garagebridge\doorstate.py" />
+    <Compile Include="bridge\garagebridge\service.py" />
+    <Compile Include="bridge\garagebridge\simulated.py" />
+    <Compile Include="bridge\garagebridge\meross\__init__.py" />
+    <Compile Include="bridge\garagebridge\meross\keyfetch.py" />
+    <Compile Include="bridge\garagebridge\meross\lan_device.py" />
+    <Compile Include="bridge\garagebridge\meross\protocol.py" />
+    <Compile Include="bridge\tests\conftest.py" />
+    <Compile Include="bridge\tests\test_api.py" />
+    <Compile Include="bridge\tests\test_controller.py" />
+    <Compile Include="bridge\tests\test_protocol.py" />
+  </ItemGroup>
+  <ItemGroup>
+    <Folder Include="bridge\" />
+    <Folder Include="bridge\garagebridge\" />
+    <Folder Include="bridge\garagebridge\meross\" />
+    <Folder Include="bridge\tests\" />
+    <Folder Include="bridge\deploy\" />
+    <Folder Include="tools\" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="README.md" />
+    <Content Include="bridge\config.example.toml" />
+    <Content Include="bridge\requirements.txt" />
+    <Content Include="bridge\requirements-dev.txt" />
+    <Content Include="bridge\pytest.ini" />
+    <Content Include="bridge\deploy\garagebridge.service" />
+  </ItemGroup>
+  <Import Project="$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)\Python Tools\Microsoft.PythonTools.targets" />
+  <!-- Uncomment the CoreCompile target to enable the Build command in
+       Visual Studio and specify your pre- and post-build commands in
+       the BeforeBuild and AfterBuild targets below. -->
+  <!--<Target Name="CoreCompile" />-->
+  <Target Name="BeforeBuild">
+  </Target>
+  <Target Name="AfterBuild">
+  </Target>
+</Project>

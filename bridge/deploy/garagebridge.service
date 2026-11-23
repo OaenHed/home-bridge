@@ -1,0 +1,48 @@
+# System-wide unit: runs as a dedicated account that owns nothing but the
+# bridge, starts at boot with no user logged in, and restarts on failure.
+#
+# Installed by deploy/elevate-to-system.sh - do not copy this by hand, the
+# script also creates the account and fixes ownership.
+
+[Unit]
+Description=Garage Door Bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=garagebridge
+Group=garagebridge
+WorkingDirectory=/opt/garagebridge
+ExecStart=/opt/garagebridge/.venv/bin/python -m garagebridge run --config /opt/garagebridge/config.toml
+Restart=always
+RestartSec=5
+
+# The token lives in config.toml (0600, owned by garagebridge), NOT here.
+# Unit files are world-readable; config.toml is not.
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+# Mutable state lives here, not under /opt - ProtectSystem=strict makes
+# the install read-only, which is the point. systemd creates this as
+# /var/lib/garagebridge, owned by the service user, and passes the path in
+# $STATE_DIRECTORY. The enrolled device tokens are kept there so a
+# redeploy cannot wipe them.
+StateDirectory=garagebridge
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+# AF_UNIX is required for journal logging - omitting it breaks the logs in
+# ways that look like the service is silently dead.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

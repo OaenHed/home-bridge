@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A home-view tile for the Polestar's widget grid.
+
+     The four tiles on the right of the home view host live app content via
+     RemoteViews, which is what an App Widget is. This is the only mechanism
+     that can put a working button in that quadrant - a launcher icon cannot.
+
+     TWO sizes, one provider. At the minimum size it shows the single
+     device you actually press; given room it shows the whole Home section
+     as a 3x3 grid. HomeWidgetViews supplies both and the host chooses, so
+     the Polestar quadrant gets the grid and a phone home screen gets the
+     control, without either being configured.
+
+     updatePeriodMillis is 0 on purpose: the platform minimum is 30 minutes,
+     which is useless for a door. The widget refreshes itself after a press
+     and when the host asks. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="180dp"
+    android:minHeight="110dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:maxResizeWidth="420dp"
+    android:maxResizeHeight="420dp"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:initialLayout="@layout/widget_garage"
+    android:previewLayout="@layout/widget_garage"
+    android:description="@string/widget_description"
+    android:updatePeriodMillis="0" />

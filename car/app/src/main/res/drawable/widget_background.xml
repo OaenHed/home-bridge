@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Near-black with barely any rounding: the P4 tiles are square-cornered
+     panels separated by hairline gaps, not floating cards. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/polestar_tile" />
+    <corners android:radius="0dp" />
+</shape>

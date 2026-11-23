@@ -1,0 +1,193 @@
+"""A DoorDevice backed by a real MSG100 on the local network.
+
+Two things here exist because of an incident rather than a design, and both
+should be left alone:
+
+*Short timeouts.* The default used to be ten seconds for everything. On a
+LAN that is not patience, it is a socket held open on the device for ten
+seconds. These are ESP-class chips with a handful of sockets in total.
+
+*A cool-off after failures.* With the bridge polling and every attempt
+hanging until timeout, the device ran out of sockets, stopped being able
+to hold its own cloud connection, and went offline - LED red, gone from the
+Meross app. It had been up for three hours before we started talking to it.
+Stopping the bridge brought it back on its own, without a power cycle,
+which is what identified the cause. Retrying an unresponsive device without
+pause does not reach it sooner; it keeps it down.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+
+import httpx
+
+from ..device import DeviceUnreachable, DoorDevice, SensorReading
+from ..doorstate import DoorPosition
+from .discovery import HostAddress
+from .protocol import (
+    NAMESPACE_GARAGE_STATE,
+    NAMESPACE_SYSTEM_ALL,
+    MerossEnvelope,
+    MerossProtocolError,
+    read_garage_channel,
+)
+
+
+# First failure pauses briefly; a device that is properly out stops being
+# contacted every few seconds within a minute or so.
+BACKOFF_BASE = 5.0
+BACKOFF_CEILING = 300.0
+
+
+class MerossLanDoorDevice(DoorDevice):
+    def __init__(
+        self,
+        address: HostAddress,
+        device_key: str,
+        device_uuid: str,
+        channel: int = 1,
+        timeout_seconds: float = 4.0,
+        client: httpx.AsyncClient | None = None,
+        logger: logging.Logger | None = None,
+        monotonic=time.monotonic,
+    ) -> None:
+        self._address = address
+        self._envelope = MerossEnvelope(key=device_key)
+        self._uuid = device_uuid
+        self._channel = channel
+        self._timeout = timeout_seconds
+        self._client = client
+        self._owns_client = client is None
+        self._log = logger or logging.getLogger(__name__)
+        self._monotonic = monotonic
+        self._failures = 0
+        self._quiet_until = 0.0
+
+    async def _ensure_client(self) -> httpx.AsyncClient:
+        if self._client is None:
+            # Split rather than one blanket value: connecting to something
+            # on the same LAN either happens at once or is not going to.
+            self._client = httpx.AsyncClient(
+                timeout=httpx.Timeout(
+                    connect=2.0,
+                    read=self._timeout,
+                    write=self._timeout,
+                    pool=2.0,
+                )
+            )
+        return self._client
+
+    # -- not making it worse ----------------------------------------------
+
+    def _resting(self) -> float:
+        """Seconds left of the cool-off, or 0 if we may try again."""
+        return max(0.0, self._quiet_until - self._monotonic())
+
+    def _note_failure(self) -> None:
+        self._failures += 1
+        wait = min(BACKOFF_CEILING, BACKOFF_BASE * (2 ** (self._failures - 1)))
+        self._quiet_until = self._monotonic() + wait
+        self._log.debug("backing off %.0fs after %d failures", wait, self._failures)
+
+    def _note_success(self) -> None:
+        if self._failures:
+            self._log.info("device answering again after %d failures", self._failures)
+        self._failures = 0
+        self._quiet_until = 0.0
+
+    async def aclose(self) -> None:
+        if self._client is not None and self._owns_client:
+            await self._client.aclose()
+            self._client = None
+
+    async def _post(self, host: str, message: dict) -> dict:
+        client = await self._ensure_client()
+        response = await client.post(f"http://{host}/config", json=message)
+        response.raise_for_status()
+        return response.json()
+
+    async def _send(self, namespace: str, method: str, payload: dict) -> dict:
+        """Send once; if the address has gone quiet, go looking and retry.
+
+        A device that stops answering has usually not died - it has been
+        handed a different lease. Chasing the MAC costs one sweep and saves
+        a service that would otherwise sit there talking to nobody.
+        """
+        resting = self._resting()
+        if resting > 0:
+            # Deliberately without touching the network. The device is not
+            # answering; opening another socket it will not close is how
+            # it was knocked off the air in the first place.
+            raise DeviceUnreachable(
+                f"not answering - waiting {resting:.0f}s before trying again"
+            )
+
+        message = self._envelope.build(namespace, method, payload)
+        host = self._address.current()
+
+        try:
+            answer = await self._post(host, message)
+            self._note_success()
+            return answer
+        except (httpx.HTTPError, ValueError) as first_error:
+            detail = str(first_error) or type(first_error).__name__
+            moved = await self._address.rediscover()
+            if moved is None:
+                self._note_failure()
+                raise DeviceUnreachable(f"http://{host}/config: {detail}") from first_error
+
+            self._log.info("retrying at %s", moved)
+            try:
+                # A fresh envelope: the signature is timestamped.
+                retry = self._envelope.build(namespace, method, payload)
+                answer = await self._post(moved, retry)
+                self._note_success()
+                return answer
+            except (httpx.HTTPError, ValueError) as second_error:
+                detail = str(second_error) or type(second_error).__name__
+                self._note_failure()
+                raise DeviceUnreachable(f"http://{moved}/config: {detail}") from second_error
+
+    async def read(self) -> SensorReading:
+        """Read the sensor through Appliance.System.All, not GarageDoor.State.
+
+        Observed on a real msg100, firmware 7.1.1, at full signal: a GET of
+        Appliance.GarageDoor.State is accepted at the TCP level and then
+        never answered - it times out. The same device answers
+        Appliance.System.All in milliseconds, and that response already
+        carries what we need:
+
+            "digest": {"garageDoor": [{"channel": 0, "open": 1}]}
+
+        So we ask the question this firmware is willing to answer. It is a
+        larger response than we need, which costs nothing on a LAN, and it
+        is the only read path that has ever been observed to work.
+        """
+        response = await self._send(NAMESPACE_SYSTEM_ALL, "GET", {})
+        try:
+            sensor_open = read_garage_channel(response, self._channel)
+        except MerossProtocolError as error:
+            # A malformed answer is not the same as no answer, but for the
+            # controller's purposes both mean 'we do not know'.
+            raise DeviceUnreachable(str(error)) from error
+        return SensorReading(fully_closed=not sensor_open)
+
+    async def request(self, target: DoorPosition) -> None:
+        """State an intent. See DoorDevice.request for why this is not a pulse."""
+        if target not in (DoorPosition.OPEN, DoorPosition.CLOSED):
+            raise ValueError(f"cannot command door to {target}")
+        payload = {
+            "state": {
+                "channel": self._channel,
+                "open": 1 if target is DoorPosition.OPEN else 0,
+                "uuid": self._uuid,
+            }
+        }
+        # SET stays on GarageDoor.State: that is the namespace that
+        # actually drives the relay, and System.All is read-only. Whether
+        # this firmware answers a SET is UNVERIFIED - the only thing we
+        # know is that it ignores a GET on this namespace.
+        await self._send(NAMESPACE_GARAGE_STATE, "SET", payload)
+        self._log.debug("sent %s", target.value)

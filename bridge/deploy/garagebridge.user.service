@@ -1,0 +1,27 @@
+# systemd *user* unit - installed to ~/.config/systemd/user/ and run with
+# `systemctl --user`. Needs no root at all, which is why it is the default.
+#
+# `loginctl enable-linger <user>` is what makes it start at boot without
+# anyone logging in. The deploy script does that.
+#
+# See garagebridge.service for the hardened system-wide variant, which runs
+# as a dedicated account under /opt but requires sudo to install.
+
+[Unit]
+Description=Garage Door Bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/garagebridge
+ExecStart=%h/garagebridge/.venv/bin/python -m garagebridge run --config %h/garagebridge/config.toml
+Restart=always
+RestartSec=5
+
+NoNewPrivileges=true
+PrivateTmp=true
+MemoryMax=256M
+
+[Install]
+WantedBy=default.target

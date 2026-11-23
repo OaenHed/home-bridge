@@ -1,0 +1,160 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
+}
+
+// Bridge address and token are baked in at build time - see bridge.properties.
+val bridgeProperties = Properties().apply {
+    val file = rootProject.file("bridge.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+fun bridgeProperty(key: String, fallback: String): String {
+    return bridgeProperties.getProperty(key)?.takeIf { it.isNotBlank() } ?: fallback
+}
+
+android {
+    namespace = "com.bradallan.garagedoor"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.bradallan.garagedoor"
+        // 29, not 31, purely so the app will install on Polestar's own
+        // published emulator image (Polestar 2 HMI, Android 10). The real
+        // Polestar 4 is API 33+, so this costs nothing there - it only
+        // widens what we can test against.
+        minSdk = 29
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+
+        buildConfigField(
+            "String",
+            "BRIDGE_BASE_URL",
+            "\"${bridgeProperty("bridge.baseUrl", "https://garage.invalid")}\""
+        )
+        buildConfigField(
+            "String",
+            "BRIDGE_TOKEN",
+            "\"${bridgeProperty("bridge.token", "")}\""
+        )
+    }
+
+    // The phone build exists to de-risk the car build: identical code and
+    // networking, installed somewhere far easier to reach with a debugger.
+    // The only difference is whether automotive hardware is demanded.
+    flavorDimensions += "formFactor"
+
+    // Distinct version codes per flavour, because one Play listing can
+    // serve both form factors and Play will not accept two uploads sharing
+    // a code. The car is offset so it always sorts above the phone: when a
+    // device matches both, Play installs the higher, and an automotive
+    // head unit should get the automotive build.
+    //
+    // Bump versionCode in defaultConfig; these offsets look after
+    // themselves.
+    productFlavors {
+        create("phone") {
+            dimension = "formFactor"
+            versionNameSuffix = "-phone"
+            versionCode = defaultConfig.versionCode
+        }
+        create("car") {
+            dimension = "formFactor"
+            versionNameSuffix = "-car"
+            versionCode = (defaultConfig.versionCode ?: 1) + 1000
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            // Credentials come from the ENVIRONMENT, never from a file in
+            // this tree.
+            //
+            // The conventional Android recipe is a gitignored
+            // keystore.properties holding the passwords in clear. It is
+            // what Google's own docs suggest and it is still a plaintext
+            // password sitting in a source directory - one careless `git
+            // init` and `git add .` from being committed, and copied
+            // wholesale by anyone who archives the folder.
+            //
+            // Gradle reads ORG_GRADLE_PROJECT_<name> from the environment
+            // as a project property, so these can be set for one shell and
+            // vanish when it closes. Nothing is written to disk.
+            //
+            //   $env:ORG_GRADLE_PROJECT_storePassword = Read-Host -AsSecureString ...
+            //
+            // See car/RELEASE.md.
+            val store = providers.gradleProperty("storePassword").orNull
+            val key = providers.gradleProperty("keyPassword").orNull
+            val keystore = rootProject.file(
+                providers.gradleProperty("storeFile").getOrElse("../garagedoor-release.jks")
+            )
+
+            if (store != null && keystore.exists()) {
+                storeFile = keystore
+                storePassword = store
+                keyAlias = providers.gradleProperty("keyAlias").getOrElse("garagedoor")
+                // Usually the same; keytool offers to reuse the store one.
+                keyPassword = key ?: store
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Unsigned unless the environment supplied a password, so a
+            // checkout without credentials still builds and tests.
+            if (providers.gradleProperty("storePassword").orNull != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2024.10.01"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    debugImplementation("androidx.compose.ui:ui-tooling")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+}

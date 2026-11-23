@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The small flat-colour square every P4 tile wears in its top-left corner. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/polestar_badge_yellow" />
+    <corners android:radius="2dp" />
+</shape>

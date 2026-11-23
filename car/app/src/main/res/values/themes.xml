@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.GarageDoor" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/car_background</item>
+        <item name="android:statusBarColor">@color/car_background</item>
+    </style>
+
+    <!-- The one-tap entry floats over whatever was on screen and closes
+         itself, so it must not paint a full opaque background. -->
+    <style name="Theme.GaragePress" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
+</resources>

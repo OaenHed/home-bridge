@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Debug builds only: lets the app reach a bridge over plain http on the
+         home LAN during bring-up. Release builds deliberately do NOT get this. -->
+    <application android:usesCleartextTraffic="true">
+
+        <!-- Debug-only. Renders the real widget inside a mock home view so it
+             can be looked at on a machine whose launcher will not host
+             widgets. Never ships in release. -->
+        <activity
+            android:name=".debugtools.WidgetPreviewActivity"
+            android:exported="true"
+            android:label="Widget preview"
+            android:screenOrientation="landscape" />
+    </application>
+</manifest>

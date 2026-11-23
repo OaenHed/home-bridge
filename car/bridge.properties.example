@@ -1,0 +1,27 @@
+# Copy to bridge.properties. That copy is gitignored and must stay that way.
+#
+# BOTH VALUES SHOULD NORMALLY BE BLANK.
+#
+# They are only defaults for a fresh install, and the app overrides them the
+# moment anything is entered in Settings or a device is enrolled. A release
+# build must ship them empty: a baked-in address publishes the layout of
+# somebody's home network, and a baked-in token hands anyone holding the
+# APK a key to their garage.
+#
+# Fill them in only for local development, where reinstalling repeatedly
+# and retyping an address each time would be tedious.
+
+# One or more addresses, comma separated, tried in order. The app remembers
+# whichever answered last and tries that first, so the common case costs a
+# single request.
+#
+#   bridge.baseUrl=http://192.168.1.10:8420
+bridge.baseUrl=
+
+# Leave EMPTY.
+#
+# A device gets a token of its own by enrolling from Settings while on the
+# house network. Nothing should be typing or pasting one - that was the old
+# model, and it meant every install shared a single secret that could not
+# be revoked individually.
+bridge.token=

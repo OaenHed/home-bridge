@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.GarageDoor">
+
+        <!-- Tells AAOS this screen is safe to show while the car is moving.
+             Without it the system replaces the app with a "not available
+             while driving" overlay, which defeats the entire point. -->
+        <meta-data
+            android:name="distractionOptimized"
+            android:value="true" />
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask">
+
+            <meta-data
+                android:name="distractionOptimized"
+                android:value="true" />
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Where the owner enters their own bridge address, token and
+             device names. Not exported and not a launcher entry: it is
+             reached only from the gear on the tile.
+
+             distractionOptimized is deliberately ABSENT. Typing an address
+             is exactly the kind of thing the car should refuse while
+             moving, and leaving the flag off is how you say so. -->
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:exported="false"
+            android:label="@string/settings" />
+
+        <!-- A second launcher entry so the Favourite apps widget can hold a
+             ONE-TAP press. Polestar's Favourite *shortcuts* widget is their
+             own car-function list and takes nothing from third parties, so
+             this is the closest thing to a shortcut button we can offer. -->
+        <activity
+            android:name=".ui.PressActivity"
+            android:exported="true"
+            android:label="@string/device_garage"
+            android:icon="@mipmap/ic_launcher_press"
+            android:theme="@style/Theme.GaragePress"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="singleTask">
+
+            <meta-data
+                android:name="distractionOptimized"
+                android:value="true" />
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The home-view tile. This is what can occupy one of the four
+             widget slots on the right of the Polestar home view, which is
+             where a shortcut button actually belongs. -->
+        <receiver
+            android:name=".widget.GarageWidgetProvider"
+            android:exported="true"
+            android:label="@string/app_name">
+
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.bradallan.garagedoor.widget.PRESS" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/garage_widget_info" />
+        </receiver>
+    </application>
+</manifest>
