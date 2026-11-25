@@ -7,7 +7,14 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-// Bridge address and token are baked in at build time - see bridge.properties.
+// Development defaults only - see bridge.properties.
+//
+// A RELEASE build overrides both to empty regardless of what that file
+// says. A baked-in address publishes the layout of a home network to
+// anybody who unzips the APK, and a baked-in token hands them a key to the
+// garage. Making it a property of the build type rather than of the file
+// means it cannot be forgotten: there is no version of bridge.properties
+// that leaks into a release.
 val bridgeProperties = Properties().apply {
     val file = rootProject.file("bridge.properties")
     if (file.exists()) {
@@ -109,6 +116,11 @@ android {
 
     buildTypes {
         release {
+            // Empty, always. The user enters an address in Settings and
+            // enrols for a token; neither belongs in a shipped artifact.
+            buildConfigField("String", "BRIDGE_BASE_URL", "\"\"")
+            buildConfigField("String", "BRIDGE_TOKEN", "\"\"")
+
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Unsigned unless the environment supplied a password, so a

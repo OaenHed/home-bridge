@@ -87,7 +87,7 @@ class DoorViewModelTest {
             bridge.nextCommand = BridgeResult.Refused("Can't reach the garage", null)
             val model = DoorViewModel(bridge)
 
-            model.press(GarageDoorDevice.ID, "open")
+            model.press(GarageDoorDevice.ID, garagePress("open"))
             runCurrent()
 
             assertEquals("Can't reach the garage", model.state.value.message)
@@ -101,9 +101,9 @@ class DoorViewModelTest {
             val bridge = FakeBridge()
             val model = DoorViewModel(bridge)
 
-            model.press(GarageDoorDevice.ID, "open"); runCurrent()
-            model.press(GarageDoorDevice.ID, "open"); runCurrent()
-            model.press(GarageDoorDevice.ID, "open"); runCurrent()
+            model.press(GarageDoorDevice.ID, garagePress("open")); runCurrent()
+            model.press(GarageDoorDevice.ID, garagePress("open")); runCurrent()
+            model.press(GarageDoorDevice.ID, garagePress("open")); runCurrent()
 
             assertEquals(3, bridge.presses)
         }

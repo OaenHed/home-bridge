@@ -292,3 +292,98 @@ async def test_an_unknown_replaces_value_does_not_block_enrolment(client):
     token = response.json()["token"]
     assert (await client.get(
         "/api/door", headers={"Authorization": f"Bearer {token}"})).status_code == 200
+
+
+async def test_the_press_carries_its_own_hold(client, clock):
+    """The wire contract for the pause.
+
+    holdSeconds travels with the press rather than living on the bridge,
+    so the length of the flash on screen and the length of the lock on the
+    door are one number instead of two that must agree.
+    """
+    async with client:
+        # Open it, and let it finish.
+        await client.post("/api/door/press", headers=AUTH, json={"intent": "open"})
+        clock.advance(16)
+        await client.get("/api/door", headers=AUTH)
+
+        # A habit press on an already-open door, asking for three seconds.
+        held = await client.post(
+            "/api/door/press", headers=AUTH,
+            json={"intent": "open", "holdSeconds": 3.0},
+        )
+        assert held.status_code == 409
+
+        clock.advance(1.0)
+        refused = await client.post(
+            "/api/door/press", headers=AUTH, json={"intent": "close"},
+        )
+        assert refused.status_code == 429
+        body = refused.json()
+        assert body["result"] == "held"
+        assert body["secondsRemaining"] == pytest.approx(2.0)
+        # Carries the reason, for a caller that never saw the 409.
+        assert body["interrupt"]["message"] == "Already open"
+        assert body["door"]["position"] == "open", "nothing moved"
+
+
+async def test_a_press_with_no_hold_locks_nothing(client, clock):
+    """No floor. The bridge does not invent a pause nobody asked for."""
+    async with client:
+        await client.post("/api/door/press", headers=AUTH, json={"intent": "open"})
+        clock.advance(16)
+        await client.get("/api/door", headers=AUTH)
+
+        first = await client.post(
+            "/api/door/press", headers=AUTH, json={"intent": "open"},
+        )
+        assert first.status_code == 409
+
+        second = await client.post(
+            "/api/door/press", headers=AUTH, json={"intent": "close"},
+        )
+        assert second.status_code == 202
+
+
+@pytest.mark.parametrize("absurd", [999999, 10.5, -1, "soon", True, None])
+async def test_an_absurd_hold_cannot_wedge_the_door_shut(client, clock, absurd):
+    """The one limit: a ceiling, never a floor.
+
+    Ten seconds is the most anyone can ask for. The attention beat is
+    three and the opener's soft-start is two, so a request near the
+    ceiling is a caller bug, and a request past it is treated as no
+    request at all. Without this, one malformed number locks a real
+    garage against every client for as long as it likes.
+    """
+    async with client:
+        await client.post("/api/door/press", headers=AUTH, json={"intent": "open"})
+        clock.advance(16)
+        await client.get("/api/door", headers=AUTH)
+
+        await client.post(
+            "/api/door/press", headers=AUTH,
+            json={"intent": "open", "holdSeconds": absurd},
+        )
+        again = await client.post(
+            "/api/door/press", headers=AUTH, json={"intent": "close"},
+        )
+        assert again.status_code == 202, f"{absurd!r} should lock nothing"
+
+
+async def test_the_ceiling_admits_everything_reasonable(client, clock):
+    """Ten is allowed; only past it is refused."""
+    async with client:
+        await client.post("/api/door/press", headers=AUTH, json={"intent": "open"})
+        clock.advance(16)
+        await client.get("/api/door", headers=AUTH)
+
+        await client.post(
+            "/api/door/press", headers=AUTH,
+            json={"intent": "open", "holdSeconds": 10.0},
+        )
+        clock.advance(9.0)
+        held = await client.post(
+            "/api/door/press", headers=AUTH, json={"intent": "close"},
+        )
+        assert held.status_code == 429
+        assert held.json()["secondsRemaining"] == pytest.approx(1.0)

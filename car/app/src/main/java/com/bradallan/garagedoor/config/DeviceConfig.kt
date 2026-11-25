@@ -5,6 +5,7 @@ import com.bradallan.garagedoor.net.DoorStatus
 import com.bradallan.garagedoor.net.Interruption
 import com.bradallan.garagedoor.ui.HomeDevice
 import com.bradallan.garagedoor.ui.VehicleState
+import com.bradallan.garagedoor.ui.Press
 
 /**
  * Everything the bridge last told us, in one value.
@@ -25,6 +26,20 @@ class HomeSnapshot(
     val interruptions: Map<String, Interruption> = emptyMap(),
     /** Devices with a press in flight, by id. */
     val busy: Set<String> = emptySet(),
+    /**
+     * Devices the bridge is holding at this client's own request, by id.
+     *
+     * Distinct from an interruption: nothing is wrong and nothing was
+     * refused. A press worked, and it asked the bridge to leave the
+     * thing alone for a moment afterwards - a door lifting off the floor
+     * must not be reversed into the concrete.
+     *
+     * The client knows the duration because it CHOSE it. It does not ask
+     * the bridge whether the hold was applied; it only ever asks for one
+     * in the case where it would be, and over-greying itself for two
+     * seconds after a stale guess is harmless.
+     */
+    val holding: Set<String> = emptySet(),
     /**
      * Whether the bridge answered last time we tried.
      *
@@ -102,6 +117,6 @@ abstract class DeviceConfig(
     abstract fun device(
         snapshot: HomeSnapshot,
         vehicle: VehicleState,
-        onActivate: (String?) -> Unit
+        onActivate: (Press) -> Unit
     ): HomeDevice
 }

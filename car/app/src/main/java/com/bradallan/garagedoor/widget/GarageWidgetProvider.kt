@@ -85,12 +85,28 @@ class GarageWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    /**
+     * What a tile says when the door is in its pause.
+     *
+     * The reason comes first, because this widget may never have been
+     * told it: the pause belongs to the door, so the press that opened it
+     * can easily have come from the app or from another phone entirely.
+     * Without the reason a tile that simply said "wait" would be a button
+     * that stopped working for no visible cause.
+     */
+    private fun heldNotice(result: BridgeResult.Held): String {
+        val reason = result.interruption?.message
+        val wait = "Holding " + Math.ceil(result.secondsRemaining).toInt() + "s"
+        return if (reason == null) wait else "$reason. $wait"
+    }
+
     private fun paint(context: Context, result: BridgeResult) {
         val config = HomeConfig(context)
         val status = when (result) {
             is BridgeResult.Ok -> result.status
             is BridgeResult.Refused -> result.status
             is BridgeResult.Interrupted -> result.status
+            is BridgeResult.Held -> result.status
             is BridgeResult.Unreachable -> null
         }
         // Only the app's own trouble. Once the bridge answers, the door
@@ -105,6 +121,12 @@ class GarageWidgetProvider : AppWidgetProvider() {
             // what pressing again will do.
             is BridgeResult.Interrupted ->
                 result.interruption.message + ". " + result.interruption.recoveryLabel
+            // The tile used to be the hole in the pause: it cannot blink
+            // or disable itself, so it pressed straight through a lockout
+            // the app was honouring. The bridge refuses it now, and all
+            // this has to do is say so - in words, since that is the only
+            // thing a tile can do.
+            is BridgeResult.Held -> heldNotice(result)
         }
 
         // A widget is handed a PendingIntent, never a callback, so the
@@ -132,7 +154,10 @@ class GarageWidgetProvider : AppWidgetProvider() {
         val config = HomeConfig(context)
         val section = HomeSection(config, HomeSnapshot(null), ParkedVehicle()) { _, _ -> }
         val device = section.devices.firstOrNull()
-        return client(context).press(device?.intent)
+        // The device's own press, pauses and all. A tile cannot hold a
+        // button, but it can ask the bridge to hold the door - which is
+        // what closed the hole this surface used to be.
+        return client(context).press(device?.press())
     }
 
     private fun pressIntent(context: Context): PendingIntent {

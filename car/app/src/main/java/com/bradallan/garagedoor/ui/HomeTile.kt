@@ -67,9 +67,6 @@ import kotlinx.coroutines.delay
 private const val SLOT_COUNT = 9
 private const val SLOTS_PER_ROW = 3
 
-/** Long enough to read in passing, short enough not to become furniture. */
-private const val VISIBLE_MILLIS = 4_000L
-
 /** Four flashes a second. Specified, not tuned. */
 private const val BLINK_MILLIS = 250L
 
@@ -173,7 +170,11 @@ private fun DeviceSlot(device: HomeDevice, surface: HomeSurface) {
     Box(
         modifier = Modifier
             .size(surface.slot)
-            .clickable(enabled = device.canActivate, onClick = device::activate),
+            // acceptsPress, not canActivate: a held button still takes
+            // the press, so that it can visibly turn it down. The ripple
+            // alone is most of the point - it is the part that lands
+            // before anybody has read anything.
+            .clickable(enabled = device.acceptsPress, onClick = device::activate),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -289,10 +290,14 @@ private fun StatusLine(
 
     var showing by remember { mutableStateOf(true) }
 
-    LaunchedEffect(line, isFault) {
+    // The section owns what the line says; the surface owns how long it
+    // holds it. This draws what it is told.
+    val life = surface.remarkMillis(toast)
+
+    LaunchedEffect(line, isFault, life) {
         showing = line != null
         if (line != null && !isFault) {
-            delay(VISIBLE_MILLIS)
+            delay(life)
             showing = false
         }
     }

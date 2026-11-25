@@ -87,6 +87,22 @@ interface HomeDevice : HomeInterruptible {
     val canActivate: Boolean
 
     /**
+     * Whether a press should be reported at all, which is a wider
+     * question than whether it will act.
+     *
+     * The two came apart over the hold. A held button will not act, so
+     * canActivate is false and the slot was left unclickable - which
+     * means a press during the flashing produced no ripple, no sound and
+     * no words. A control that gives no sign of having noticed reads as
+     * broken, and the cure for a broken button is pressing it harder.
+     *
+     * So a device may accept a press in order to decline it out loud. The
+     * device decides, because only it knows whether a refusal of its own
+     * is worth hearing.
+     */
+    val acceptsPress: Boolean
+
+    /**
      * True while a press is in flight and no answer has come back.
      *
      * Worth showing on this project specifically: the bridge address is a
@@ -96,6 +112,23 @@ interface HomeDevice : HomeInterruptible {
      * nothing is pressing it again.
      */
     val isBusy: Boolean
+
+    /**
+     * True while this device is deliberately out of use for a moment,
+     * at this client's own request.
+     *
+     * NOT a fault and NOT an interruption. The last press worked; it
+     * asked for a pause afterwards, because a door a few inches off the
+     * floor must not be reversed into the concrete.
+     *
+     * It is drawn and answered differently from an interruption on
+     * purpose. An interruption means "you were wrong about this", and it
+     * flashes to be noticed. This means "not yet", and a control that is
+     * not available right now should SAY SO before it is pressed rather
+     * than swallow the press - which is what it used to do, and it read
+     * as a broken button.
+     */
+    val isHolding: Boolean
 
     /** True while the real-world counterpart is mid-operation. */
     val isTransitioning: Boolean
@@ -171,6 +204,28 @@ abstract class HomeDeviceBase(private val vehicle: VehicleState) : HomeDevice {
     override val isInterrupted: Boolean
         get() = interruption != null
 
+    /**
+     * Three seconds, for everything.
+     *
+     * Long enough that a second press cannot be part of the same reflex
+     * as the first, which is the whole point - the press being guarded
+     * against is a habitual one. A device wanting a different beat
+     * overrides it; a device that never interrupts never spends it.
+     */
+    override val holdSeconds: Double
+        get() = DEFAULT_HOLD_SECONDS
+
+    /**
+     * None. Only something with moving parts and a slow-down ramp has a
+     * reason to be left alone after it starts, and a lamp has neither.
+     */
+    override val openGuardSeconds: Double
+        get() = 0.0
+
+    override fun press(): Press {
+        return Press(intent, holdSeconds, openGuardSeconds)
+    }
+
     /** Most things are fine to use on the move. Override to opt in. */
     override val requiresParked: Boolean
         get() = false
@@ -215,6 +270,13 @@ abstract class HomeDeviceBase(private val vehicle: VehicleState) : HomeDevice {
         if (isInterrupted) {
             return R.color.polestar_warning
         }
+        if (isHolding) {
+            // Greyed, like anything else not available right now. The
+            // door may well be moving underneath, but what this control
+            // is saying for these two seconds is "not yet", and that is
+            // the more useful of the two things it could say.
+            return R.color.polestar_disabled
+        }
         if (isBusy) {
             return intentColour()
         }
@@ -244,7 +306,29 @@ abstract class HomeDeviceBase(private val vehicle: VehicleState) : HomeDevice {
         }
     }
 
+    /** Nothing holds unless something says so. */
+    override val isHolding: Boolean
+        get() = false
+
     /** Most devices should not be driven while unreachable, or withheld. */
     override val canActivate: Boolean
-        get() = isAvailable && !isInterrupted && condition != DeviceCondition.FAULT
+        get() = isAvailable && !isInterrupted && !isHolding &&
+            condition != DeviceCondition.FAULT
+
+    /**
+     * Wider than canActivate by exactly one case: the hold.
+     *
+     * A held press is the one refusal worth saying out loud, because the
+     * driver pressed on purpose and is owed an answer. A press on a
+     * device withheld while driving gets nothing, and rightly - the
+     * dimmed tile has already explained itself, and there is nothing a
+     * reply could offer that would not amount to arguing with the car.
+     */
+    override val acceptsPress: Boolean
+        get() = canActivate || (isAvailable && isInterrupted && !isHolding)
+
+    private companion object {
+        /** Specified, not tuned. See HomeInterruptible.holdSeconds. */
+        const val DEFAULT_HOLD_SECONDS = 3.0
+    }
 }

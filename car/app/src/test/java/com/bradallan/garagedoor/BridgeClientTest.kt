@@ -66,7 +66,7 @@ class BridgeClientTest {
                "closeFailed":false,"secondsInPosition":0.0}}"""
         ))
 
-        val result = client.press()
+        val result = client.press(garagePress("open"))
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
@@ -87,7 +87,7 @@ class BridgeClientTest {
                "closeFailed":false,"secondsInPosition":0.0}}"""
         ))
 
-        val result = client.press()
+        val result = client.press(garagePress("open"))
 
         assertEquals("/api/door/press", server.takeRequest().path)
         assertEquals("Stopped partway", (result as BridgeResult.Ok).status.label)
@@ -103,7 +103,7 @@ class BridgeClientTest {
                "closeFailed":false,"secondsInPosition":0.0}}"""
         ))
 
-        val result = client.press()
+        val result = client.press(garagePress("open"))
 
         assertTrue(result is BridgeResult.Refused)
         assertEquals(false, (result as BridgeResult.Refused).status?.canPress)

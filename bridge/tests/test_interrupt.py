@@ -168,6 +168,8 @@ async def test_pressing_again_goes_through(door, clock):
     clock.advance(TRAVEL + 1)
     await controller.refresh()
 
+    # Neither press asks for a hold, so there is none. The bridge does not
+    # supply one of its own - see test_a_caller_that_asks_for_no_hold_gets_none.
     first = await controller.press(NextAction.OPEN)
     second = await controller.press(NextAction.CLOSE)
 
@@ -184,8 +186,12 @@ async def test_confirmation_expires(door, clock):
     clock.advance(TRAVEL + 1)
     await controller.refresh()
 
-    await controller.press(NextAction.OPEN)
-    clock.advance(31.0)
+    held = await controller.press(NextAction.OPEN)
+    # Past the window the interruption itself advertised. Taking the
+    # number from the offer rather than restating it here is the same
+    # discipline the screen follows: one number, one owner. A test that
+    # hardcodes 31 passes while the app shows a window that already shut.
+    clock.advance(held.interruption.confirm_seconds + 1.0)
     again = await controller.press(NextAction.OPEN)
 
     assert again.result is PressResult.INTERRUPTED
@@ -317,3 +323,29 @@ async def test_stopping_a_close_reverses_upward(door, clock):
 
     assert outcome.status.position is DoorPosition.STOPPED
     assert outcome.status.next_action is NextAction.OPEN
+
+
+async def test_the_offer_states_how_long_it_stands(door, clock):
+    """The window and the message the screen shows are one number.
+
+    They were two: a thirty-second window on the bridge and a six-second
+    toast in the app. The offer therefore outlived its own notice, or - had
+    either been retuned - the notice could outlive the offer, inviting a
+    press into a window that had closed and answering it with a second
+    interruption that explained nothing.
+    """
+    controller = build(door, clock)
+    await controller.refresh()
+    await controller.press()
+    clock.advance(TRAVEL + 1)
+    await controller.refresh()
+
+    outcome = await controller.press(NextAction.OPEN)
+
+    assert outcome.interruption.confirm_seconds == controller.confirm_seconds
+    # Long enough to read a warning, decide, and reach for a screen.
+    assert outcome.interruption.confirm_seconds >= 60.0
+    assert outcome.interruption.as_json()["confirmSeconds"] == pytest.approx(
+        controller.confirm_seconds
+    )
+

@@ -40,4 +40,30 @@ interface HomeInterruptible {
 
     /** True during the hold: the button is inert and the glyph pulses. */
     val isInterrupted: Boolean
+
+    /**
+     * How long everything should stop for if this device's press is held
+     * back, in seconds.
+     *
+     * The device's own number, because it is the thing that flashes for
+     * exactly that long. Sent to the bridge with every press so that the
+     * flash and the lock are one value - and so that the lock applies to
+     * every other surface too, which a timer running in one view model
+     * could never do.
+     */
+    val holdSeconds: Double
+
+    /**
+     * How long this device should be left alone if a press starts it
+     * moving from rest, in seconds.
+     *
+     * Zero for anything with no mechanical reason to want it. A garage
+     * door has one: reversing it in the first moments off the floor
+     * beats it into the concrete, because the opener's slow-down ramp
+     * has no room to work in.
+     */
+    val openGuardSeconds: Double
+
+    /** Everything above, as the one value a press actually sends. */
+    fun press(): Press
 }

@@ -32,7 +32,7 @@ class DoorLockDevice(
     requiresParkedSetting: Boolean,
     vehicle: VehicleState,
     private val onToggle: () -> Unit,
-    private val onActivate: (String?) -> Unit
+    private val onActivate: (Press) -> Unit
 ) : HomeDeviceBase(vehicle) {
 
     override val id: String = ID
@@ -72,7 +72,7 @@ class DoorLockDevice(
 
     override fun activate() {
         onToggle()
-        onActivate(intent)
+        onActivate(press())
     }
 
     companion object {

@@ -23,10 +23,11 @@ class GarageDoorDevice(
     override val glyph: Int,
     override val interruption: Interruption?,
     override val isBusy: Boolean,
+    override val isHolding: Boolean,
     override val isReachable: Boolean,
     private val assumeClosedOnStart: Boolean,
     vehicle: VehicleState,
-    private val onActivate: (String?) -> Unit
+    private val onActivate: (Press) -> Unit
 ) : HomeDeviceBase(vehicle) {
 
     override val id: String = ID
@@ -157,7 +158,7 @@ class GarageDoorDevice(
      */
     override val canActivate: Boolean
         get() {
-            if (!isAvailable || isInterrupted || isBusy) {
+            if (!isAvailable || isInterrupted || isBusy || isHolding) {
                 return false
             }
             return status?.canPress ?: assumeClosedOnStart
@@ -198,12 +199,45 @@ class GarageDoorDevice(
         }
     }
 
+    /**
+     * Two seconds off the floor before anything may reverse it, asked for
+     * only when this device believes the door is shut.
+     *
+     * The opener's deceleration ramp is sized for a full travel. A close
+     * starting a few inches up runs out of distance before it runs out of
+     * speed, so instead of settling onto the concrete the door hits it.
+     * Two seconds of acceleration is enough to be clear.
+     *
+     * A door already stopped partway is off the floor and has no such
+     * problem, so a press this device reads as opening from partway asks
+     * for nothing. That is the owner's instruction: the guard is for
+     * opening FROM CLOSED, and this device's own view of the door is what
+     * decides whether it asks.
+     *
+     * Before any reading the assumption stands in - an unread door is
+     * taken to be shut, which is the same belief the first press is
+     * checked against.
+     *
+     * Worth knowing: this makes the guard only as good as what the screen
+     * believes. A device that has gone stale - and nothing polls, so
+     * stale is ordinary - can think the door is partway when it is really
+     * shut, ask for no guard, and open it unprotected. The bridge still
+     * refuses to apply a guard to anything that was not a pulse from
+     * closed, so the error only ever runs one way: a missing guard, never
+     * a wrongly applied one.
+     */
+    override val openGuardSeconds: Double
+        get() = if (status?.isClosed ?: assumeClosedOnStart) OPEN_GUARD_SECONDS else 0.0
+
     override fun activate() {
-        onActivate(intent)
+        onActivate(press())
     }
 
     companion object {
         const val ID = "garage"
+
+        /** The opener's acceleration off the floor. See openGuardSeconds. */
+        private const val OPEN_GUARD_SECONDS = 2.0
 
         /** Said by the device, so the grid and the widget word it alike. */
         private const val OUT_OF_TOUCH = "Not connected"

@@ -59,4 +59,8 @@
     <string name="setting_move_down">Move down</string>
     <string name="settings_not_configured">Enter the bridge address to begin.</string>
     <string name="done">Done</string>
+    <string name="setting_trace">Show diagnostics</string>
+    <string name="trace_title">Diagnostics</string>
+    <string name="trace_empty">Nothing recorded yet.</string>
+    <string name="trace_clear">Clear</string>
 </resources>

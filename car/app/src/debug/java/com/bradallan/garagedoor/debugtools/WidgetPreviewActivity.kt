@@ -22,6 +22,7 @@ import com.bradallan.garagedoor.net.BridgeResult as Result
 import com.bradallan.garagedoor.widget.HomeWidgetViews
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.bradallan.garagedoor.ui.Press
 
 /**
  * Debug-only: look at the home-view tile without a launcher that hosts widgets.
@@ -89,7 +90,10 @@ class WidgetPreviewActivity : ComponentActivity() {
         // host here, so wire it straight to the bridge.
         rendered.findViewById<View>(R.id.widget_slot_0)?.setOnClickListener {
             lifecycleScope.launch {
-                draw(grid(client.press(DoorStatus.ACTION_OPEN)))
+                // The same Press the real tile sends - intent plus both
+                // pauses - so the preview cannot flatter the widget by
+                // asking for something gentler than the car does.
+                draw(grid(client.press(Press(DoorStatus.ACTION_OPEN, 3.0, 2.0))))
             }
         }
     }
@@ -104,6 +108,7 @@ class WidgetPreviewActivity : ComponentActivity() {
             is Result.Ok -> result.status
             is Result.Refused -> result.status
             is Result.Interrupted -> result.status
+            is Result.Held -> result.status
             is Result.Unreachable -> null
         }
         val notice = when (result) {
@@ -112,6 +117,7 @@ class WidgetPreviewActivity : ComponentActivity() {
             is Result.Ok -> null
             is Result.Interrupted ->
                 result.interruption.message + ". " + result.interruption.recoveryLabel
+            is Result.Held -> result.interruption?.message ?: "Held"
         }
         val section = HomeSection(config, HomeSnapshot(status), ParkedVehicle()) { _, _ -> }
         return tile.renderGrid(section, notice, onPress = null)

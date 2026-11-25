@@ -71,13 +71,69 @@ data class Interruption(
     /** open | stop | close | unknown. */
     val recoveryAction: String,
     /** "Push again to close". */
-    val recoveryLabel: String
-)
+    val recoveryLabel: String,
+    /**
+     * How long the offer stands, straight from the bridge.
+     *
+     * Sent rather than agreed, because it was agreed once and the two
+     * copies disagreed: a thirty-second window on the bridge against a
+     * six-second notice here. The offer outlived its own notice, so a
+     * driver who looked away and came back had nothing on screen telling
+     * them a single press would now go through.
+     *
+     * The failure in the other direction is worse - a notice outliving
+     * the window invites a press into a closed window and answers it with
+     * a second interruption that explains nothing - which is why the
+     * fallback below is short rather than generous.
+     */
+    val confirmSeconds: Double = FALLBACK_CONFIRM_SECONDS
+) {
+
+    /**
+     * How much longer the offer is good for, once [holdMillis] of it has
+     * been spent on the pause.
+     *
+     * Validity, and nothing else. How long any of it is SHOWN is the
+     * status line's business - this once capped itself to six seconds,
+     * which meant a value object describing the bridge's state was
+     * reaching into how a screen renders.
+     */
+    fun standsForMillisAfter(holdMillis: Long): Long {
+        val window = (confirmSeconds * MILLIS_PER_SECOND).toLong()
+        return (window - holdMillis).coerceAtLeast(MIN_OFFER_MILLIS)
+    }
+
+    private companion object {
+        /**
+         * Used only when talking to a bridge too old to state its own
+         * window. Deliberately shorter than any window that bridge might
+         * be running: showing an offer for less time than it is good for
+         * costs a driver one extra press, while showing it for longer
+         * costs them a refusal they were invited into.
+         */
+        const val FALLBACK_CONFIRM_SECONDS = 30.0
+
+        const val MILLIS_PER_SECOND = 1000.0
+
+        /** A window shorter than the hold would leave nothing on screen. */
+        const val MIN_OFFER_MILLIS = 3_000L
+
+    }
+}
 
 /** A press response: the outcome, plus the resulting state in one trip. */
 @Serializable
 data class CommandResponse(
     val result: String,
     val door: DoorStatus,
-    val interrupt: Interruption? = null
+    val interrupt: Interruption? = null,
+    /**
+     * How much of the pause is left, on a held press.
+     *
+     * Sent by the bridge rather than counted here because the client
+     * being refused may not be the one that started the pause - the hold
+     * binds every client, so this phone may be learning about it for the
+     * first time.
+     */
+    val secondsRemaining: Double = 0.0
 )

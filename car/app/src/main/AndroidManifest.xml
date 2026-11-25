@@ -45,30 +45,6 @@
             android:exported="false"
             android:label="@string/settings" />
 
-        <!-- A second launcher entry so the Favourite apps widget can hold a
-             ONE-TAP press. Polestar's Favourite *shortcuts* widget is their
-             own car-function list and takes nothing from third parties, so
-             this is the closest thing to a shortcut button we can offer. -->
-        <activity
-            android:name=".ui.PressActivity"
-            android:exported="true"
-            android:label="@string/device_garage"
-            android:icon="@mipmap/ic_launcher_press"
-            android:theme="@style/Theme.GaragePress"
-            android:excludeFromRecents="true"
-            android:noHistory="true"
-            android:launchMode="singleTask">
-
-            <meta-data
-                android:name="distractionOptimized"
-                android:value="true" />
-
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-
         <!-- The home-view tile. This is what can occupy one of the four
              widget slots on the right of the Polestar home view, which is
              where a shortcut button actually belongs. -->

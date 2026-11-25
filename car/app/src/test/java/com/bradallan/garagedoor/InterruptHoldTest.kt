@@ -29,6 +29,9 @@ class InterruptHoldTest {
 
     private val GARAGE = GarageDoorDevice.ID
 
+    /** The window the bridge says its offer stands for. */
+    private val WINDOW_SECONDS = 90.0
+
     private fun heldBridge(): FakeBridge {
         return FakeBridge().apply {
             nextRead = FakeBridge.ok(FakeBridge.open())
@@ -37,7 +40,8 @@ class InterruptHoldTest {
                 interruption = Interruption(
                     message = "Already open",
                     recoveryAction = "close",
-                    recoveryLabel = "Push again to close"
+                    recoveryLabel = "Push again to close",
+                    confirmSeconds = WINDOW_SECONDS
                 )
             )
         }
@@ -48,7 +52,7 @@ class InterruptHoldTest {
         val bridge = FakeBridge().apply { nextCommand = FakeBridge.ok(FakeBridge.open()) }
         val model = DoorViewModel(bridge)
 
-        model.press(GARAGE, "open")
+        model.press(GARAGE, garagePress("open"))
         advanceTimeBy(1)
 
         // "open" whatever the door is doing: the press is a request to
@@ -61,7 +65,7 @@ class InterruptHoldTest {
         val bridge = heldBridge()
         val model = DoorViewModel(bridge)
 
-        model.press(GARAGE, "open")
+        model.press(GARAGE, garagePress("open"))
         advanceTimeBy(1)
 
         val state = model.state.value
@@ -77,7 +81,7 @@ class InterruptHoldTest {
         val bridge = heldBridge()
         val model = DoorViewModel(bridge)
 
-        model.press(GARAGE, "open")
+        model.press(GARAGE, garagePress("open"))
         advanceTimeBy(1)
 
         advanceTimeBy(2_900)
@@ -89,17 +93,43 @@ class InterruptHoldTest {
     }
 
     @Test
-    fun `the way forward does not stay on screen forever`() = runTest {
+    fun `the offer is still valid long after it stops being said`() = runTest {
         val bridge = heldBridge()
         val model = DoorViewModel(bridge)
 
-        model.press(GARAGE, "open")
+        model.press(GARAGE, garagePress("open"))
         advanceTimeBy(1)
         advanceTimeBy(3_100)
-        assertEquals("Push again to close", model.state.value.toast?.text)
-        assertEquals("the toast must name its device", GARAGE, model.state.value.toast?.deviceId)
 
-        advanceTimeBy(6_100)
-        assertNull(model.state.value.toast)
+        val offer = model.state.value.toast
+        assertEquals("Push again to close", offer?.text)
+        assertEquals("the toast must name its device", GARAGE, offer?.deviceId)
+
+        // It ASKS for the ninety-second window it is good for. Whether
+        // the line grants that is the section's call, not this one's -
+        // see HomeSectionTest. The two were the same number for a while
+        // and the result was a line that sat for a hundred and seventeen
+        // seconds and read as a frozen screen.
+        val window = (WINDOW_SECONDS * 1000).toLong()
+        assertEquals(window - 3_000L, offer?.millis)
     }
+
+    @Test
+    fun `an interruption reports validity, not how long to show it`() = runTest {
+        // The bridge's window, less the pause already spent out of it.
+        // No cap here: how long any of this is SHOWN belongs to the
+        // status line, and a value object describing the door has no
+        // business knowing how a screen renders.
+        val brief = Interruption(
+            message = "Already open",
+            recoveryAction = "close",
+            recoveryLabel = "Push again to close",
+            confirmSeconds = 5.0
+        )
+        val generous = brief.copy(confirmSeconds = 300.0)
+
+        assertEquals(3_000L, brief.standsForMillisAfter(3_000L))
+        assertEquals(297_000L, generous.standsForMillisAfter(3_000L))
+    }
+
 }

@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bradallan.garagedoor.R
@@ -78,13 +79,16 @@ class MainActivity : ComponentActivity() {
         // so a client built from a copied token would keep presenting the
         // one that was current at first launch - which, right after
         // enrolling, is the one that no longer exists.
+        // A supplier, not a value: this outlives the screen, and the
+        // owner can turn tracing on without restarting the app.
+        val trace = Trace({ config.section.showsDiagnostics }, TraceLog(this))
         val client = BridgeClient(
             addresses = { BridgeClient.splitAddresses(config.section.baseUrl) },
             token = { config.section.token }
         )
         setContent {
             GarageDoorTheme {
-                val model: DoorViewModel = viewModel(factory = DoorViewModel.Factory(client))
+                val model: DoorViewModel = viewModel(factory = DoorViewModel.Factory(client, trace))
                 HomeScreen(model, config, ::openSettings)
             }
         }
@@ -123,16 +127,37 @@ private fun HomeScreen(model: DoorViewModel, config: HomeConfig, onSettings: () 
     val state by model.state.collectAsStateWithLifecycle()
     val surface = homeSurface()
 
-    // One read, or none at all. Never a loop.
+    // One read when the screen comes forward, or none at all. Never a loop.
     //
-    // Nothing is read at startup when the garage is content to draw
-    // itself closed, which is the default. The safety check does not
-    // depend on this: a press declares "open" whatever is on screen, and
-    // the bridge checks it against the door it reads itself.
-    LaunchedEffect(config.section.isConfigured, config.readsOnStart) {
-        if (config.section.isConfigured && config.readsOnStart) {
+    // Nothing is read when the garage is content to draw itself closed,
+    // which is the default. The safety check does not depend on this: a
+    // press declares "open" whatever is on screen, and the bridge checks
+    // it against the door it reads itself.
+    //
+    // The second clause is a retry, and it is why this runs on RESUME
+    // rather than once on first composition. A single transient failure -
+    // one dropped packet, a moment of wifi, a bridge restarting - sets a
+    // message, and with nothing polling there was no path back: the app
+    // sat on "Can't reach the garage" for as long as it was left open,
+    // over a bridge that had been answering for an hour. The only thing
+    // that cleared it was a press, which is exactly what somebody reading
+    // "can't reach the garage" will not trust.
+    //
+    // isReachable is false only after an attempt that FAILED. Before
+    // anything has been tried there is no status and no message, so a
+    // fresh start does not read twice.
+    // Keyed only on the settings, never on the state it inspects. Keying
+    // on reachability would re-fire the effect every time that flipped,
+    // which is a retry loop wearing a different hat; the trigger is
+    // coming to the foreground and nothing else. The state is read live
+    // inside, so it is whatever is true at the moment of resuming rather
+    // than whatever was true when this composed.
+    LifecycleResumeEffect(config.section.isConfigured, config.readsOnStart) {
+        val failed = !model.state.value.isReachable
+        if (config.section.isConfigured && (config.readsOnStart || failed)) {
             model.refreshNow()
         }
+        onPauseOrDispose { }
     }
 
     // A phone is never driving. The car substitutes its own answer; see
@@ -142,6 +167,7 @@ private fun HomeScreen(model: DoorViewModel, config: HomeConfig, onSettings: () 
         door = state.status,
         interruptions = interruptionsFor(state),
         busy = if (state.busy) setOf(GarageDoorDevice.ID) else emptySet(),
+        holding = if (state.holding) setOf(GarageDoorDevice.ID) else emptySet(),
         reachable = state.isReachable
     )
     // Bumped when a device with no bridge behind it changes itself, so
@@ -149,9 +175,9 @@ private fun HomeScreen(model: DoorViewModel, config: HomeConfig, onSettings: () 
     // in the press response.
     var revision by remember { mutableIntStateOf(0) }
     val section = remember(state, revision, surface) {
-        HomeSection(config, snapshot, vehicle) { id, intent ->
+        HomeSection(config, snapshot, vehicle) { id, press ->
             if (id == GarageDoorDevice.ID) {
-                model.press(id, intent)
+                model.press(id, press)
             } else {
                 revision++
             }

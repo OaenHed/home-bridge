@@ -4,6 +4,7 @@ import com.bradallan.garagedoor.R
 import com.bradallan.garagedoor.ui.GarageDoorDevice
 import com.bradallan.garagedoor.ui.HomeDevice
 import com.bradallan.garagedoor.ui.VehicleState
+import com.bradallan.garagedoor.ui.Press
 
 /**
  * The garage door's configuration.
@@ -56,7 +57,7 @@ class GarageDoorConfig(
     override fun device(
         snapshot: HomeSnapshot,
         vehicle: VehicleState,
-        onActivate: (String?) -> Unit
+        onActivate: (Press) -> Unit
     ): HomeDevice {
         return GarageDoorDevice(
             status = snapshot.door,
@@ -64,6 +65,7 @@ class GarageDoorConfig(
             glyph = glyph,
             interruption = snapshot.interruptions[id],
             isBusy = snapshot.busy.contains(id),
+            isHolding = snapshot.holding.contains(id),
             isReachable = snapshot.reachable,
             assumeClosedOnStart = assumesClosedOnStart,
             vehicle = vehicle,

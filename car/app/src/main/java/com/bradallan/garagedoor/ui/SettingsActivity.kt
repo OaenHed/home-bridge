@@ -32,6 +32,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -126,6 +128,7 @@ private fun SettingsScreen(
 
                 Group(config.section) 
                 EnrolButton(config, onEnrolled = onEnrolled)
+                Diagnostics(config)
 
                 val ordered = remember(revision) { config.devices }
                 ordered.forEachIndexed { index, device ->
@@ -148,6 +151,66 @@ private fun SettingsScreen(
         }
     }
 }
+
+/**
+ * What the app recorded about itself, readable on the car.
+ *
+ * It exists because the bridge logs every transition it makes and the
+ * client logged none, so any question about the TILE - did the pause
+ * re-trigger at the end, did the interruption ever clear - was answered
+ * by reading code and arguing. On a Polestar there is no adb and no
+ * shell, so logcat is not an answer there; this is.
+ *
+ * Shown only while recording is on, and only when there is something to
+ * show. A permanently visible empty panel is furniture.
+ */
+@Composable
+private fun Diagnostics(config: HomeConfig) {
+    if (!config.section.showsDiagnostics) {
+        return
+    }
+    val context = LocalContext.current
+    val log = remember { TraceLog(context) }
+    var revision by remember { mutableIntStateOf(0) }
+    val lines = remember(revision) { log.recent(LINES_SHOWN) }
+
+    Divider(color = colorResource(R.color.polestar_accent), thickness = 1.dp)
+    Spacer(Modifier.height(12.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = stringResource(R.string.trace_title),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(onClick = {
+            log.clear()
+            revision++
+        }) {
+            Text(stringResource(R.string.trace_clear))
+        }
+    }
+    if (lines.isEmpty()) {
+        Text(
+            text = stringResource(R.string.trace_empty),
+            style = MaterialTheme.typography.bodySmall,
+            color = colorResource(R.color.polestar_subtitle)
+        )
+    } else {
+        // Newest first: the question is always "what just happened".
+        lines.forEach { line ->
+            Text(
+                text = line,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = colorResource(R.color.polestar_subtitle)
+            )
+        }
+    }
+    Spacer(Modifier.height(20.dp))
+}
+
+/** Enough to cover a press and everything it set off. */
+private const val LINES_SHOWN = 80
 
 /**
  * Asks the bridge for a token belonging to this device alone.

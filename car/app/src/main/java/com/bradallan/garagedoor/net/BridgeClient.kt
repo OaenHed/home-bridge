@@ -1,6 +1,7 @@
 package com.bradallan.garagedoor.net
 
 import android.util.Log
+import com.bradallan.garagedoor.ui.Press
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -35,6 +36,32 @@ sealed interface BridgeResult {
     data class Interrupted(
         val status: DoorStatus,
         val interruption: Interruption
+    ) : BridgeResult
+
+    /**
+     * The press landed during the pause an earlier interruption opened,
+     * and nothing was done with it.
+     *
+     * Distinct from Interrupted, because they answer different questions.
+     * Interrupted means "the door is not what you think". This means "you
+     * have been told that, and the pause is not over yet". Drawing the
+     * same thing for both would make the second press look like a fresh
+     * discovery rather than an answer to the first.
+     *
+     * [interruption] is the one that opened the pause, which this caller
+     * may never have seen - the hold binds every client, so the phone
+     * being refused here can easily be a different one from the phone
+     * that caused it. Without the reason attached it would have a button
+     * that did nothing and no way to explain why.
+     *
+     * [secondsRemaining] comes from the bridge rather than being counted
+     * locally, for the same reason: this client may not know when the
+     * pause started.
+     */
+    data class Held(
+        val status: DoorStatus,
+        val interruption: Interruption?,
+        val secondsRemaining: Double
     ) : BridgeResult
 }
 
@@ -83,18 +110,22 @@ class BridgeClient(
 
     override suspend fun readDoor(): BridgeResult = send("/api/door", post = false)
 
-    override suspend fun press(intent: String?): BridgeResult =
-        send("/api/door/press", post = true, intent = intent)
+    override suspend fun press(press: Press?): BridgeResult =
+        send("/api/door/press", post = true, press = press)
 
-    private suspend fun send(path: String, post: Boolean, intent: String? = null): BridgeResult {
+    private suspend fun send(
+        path: String,
+        post: Boolean,
+        press: Press? = null
+    ): BridgeResult {
         val available = endpoints()
         if (available.isEmpty()) {
             return BridgeResult.Unreachable("No garage address configured")
         }
 
-        var lastFailure: BridgeResult = BridgeResult.Unreachable("Can't reach the garage")
+        var lastFailure: BridgeResult = BridgeResult.Unreachable(CANNOT_REACH)
         for (base in ordered(available)) {
-            val result = attempt(base, path, post, intent)
+            val result = attempt(base, path, post, press)
             if (result !is BridgeResult.Unreachable) {
                 lastGood = base
                 return result
@@ -118,14 +149,14 @@ class BridgeClient(
         base: String,
         path: String,
         post: Boolean,
-        intent: String?
+        press: Press?
     ): BridgeResult =
         withContext(Dispatchers.IO) {
             val builder = Request.Builder()
                 .url(base + path)
                 .header("Authorization", "Bearer ${token()}")
             val request = if (post) {
-                builder.post(pressBody(intent)).build()
+                builder.post(pressBody(press)).build()
             } else {
                 builder.get().build()
             }
@@ -140,6 +171,7 @@ class BridgeClient(
                         200, 202 -> parseSuccess(body)
                         401 -> BridgeResult.Refused("Bridge rejected this app's token", null)
                         409 -> parseInterruption(body)
+                        429 -> parseHold(body)
                         503 -> parseRefusal(body, "Bridge cannot reach the garage")
                         else -> BridgeResult.Unreachable("Bridge returned ${response.code}")
                     }
@@ -147,7 +179,7 @@ class BridgeClient(
             } catch (error: IOException) {
                 // The driver gets a sentence; the address goes to logcat.
                 Log.w(TAG, "no answer from $base", error)
-                BridgeResult.Unreachable("Can't reach the garage")
+                BridgeResult.Unreachable(CANNOT_REACH)
             } catch (error: Exception) {
                 Log.w(TAG, "unexpected reply from $base", error)
                 BridgeResult.Unreachable("Unexpected reply from the garage")
@@ -185,6 +217,26 @@ class BridgeClient(
         }
     }
 
+    /**
+     * A press that arrived inside the pause. Like an unreadable 409, an
+     * unreadable 429 still means the door did not move, so the fallback
+     * reports nothing happening rather than an error that implies it
+     * might have.
+     */
+    private fun parseHold(body: String): BridgeResult {
+        return try {
+            val command = json.decodeFromString<CommandResponse>(body)
+            BridgeResult.Held(
+                status = command.door,
+                interruption = command.interrupt,
+                secondsRemaining = command.secondsRemaining
+            )
+        } catch (error: Exception) {
+            Log.w(TAG, "unreadable hold", error)
+            BridgeResult.Refused("Press was held back", null)
+        }
+    }
+
     private fun parseRefusal(body: String, fallback: String): BridgeResult {
         return try {
             val command = json.decodeFromString<CommandResponse>(body)
@@ -196,6 +248,23 @@ class BridgeClient(
 
     companion object {
         private const val TAG = "BridgeClient"
+
+        /**
+         * Says how to retry, because nothing retries on its own.
+         *
+         * The app reads when it comes to the foreground and at no other
+         * time - there is no polling, by instruction - so a driver
+         * parked with the screen already open has exactly one way to
+         * find out the garage is back, and it is the button in front of
+         * them. Leaving that unsaid is how this sat on "Can't reach the
+         * garage" over a bridge that had been answering for an hour.
+         *
+         * Deliberately "try again" rather than "retry": a press that
+         * connects is a PRESS, and the door will do what a press makes
+         * it do. This is not a connectivity test with no consequences
+         * and should not read like one.
+         */
+        private const val CANNOT_REACH = "Can't reach the garage. Press to try again"
         private const val EMPTY_BODY = ""
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
 
@@ -208,11 +277,24 @@ class BridgeClient(
          * Omitted entirely when there is nothing to declare, which the
          * bridge reads as "do not check" rather than as an error.
          */
-        private fun pressBody(intent: String?): RequestBody {
-            if (intent == null) {
+        private fun pressBody(press: Press?): RequestBody {
+            if (press == null) {
                 return EMPTY_BODY.toRequestBody(null)
             }
-            return "{\"intent\":\"$intent\"}".toRequestBody(JSON_MEDIA_TYPE)
+            val fields = mutableListOf<String>()
+            if (press.intent != null) {
+                fields += "\"intent\":\"${press.intent}\""
+            }
+            if (press.holdSeconds > 0.0) {
+                fields += "\"holdSeconds\":${press.holdSeconds}"
+            }
+            if (press.openGuardSeconds > 0.0) {
+                fields += "\"openGuardSeconds\":${press.openGuardSeconds}"
+            }
+            if (fields.isEmpty()) {
+                return EMPTY_BODY.toRequestBody(null)
+            }
+            return fields.joinToString(",", "{", "}").toRequestBody(JSON_MEDIA_TYPE)
         }
 
         /** `bridge.baseUrl` may hold several addresses, comma separated. */

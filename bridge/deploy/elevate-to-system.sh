@@ -117,7 +117,12 @@ if [ -z "$BRIDGE_BLOCK" ]; then
 api_token = "${TOKEN}"
 bind_host = "127.0.0.1"
 bind_port = 8420
-travel_seconds = 15.0
+# Measured with a stopwatch, average of three. These are the names
+# config.py actually reads - it had "travel_seconds" here for a while,
+# which nothing has ever looked at, so a fresh install quietly took the
+# defaults instead of the value written right in front of it.
+open_seconds = 12.0
+close_seconds = 11.0
 close_grace_seconds = 5.0
 # Zero on purpose. The MSG100 holds a socket per request and has very few;
 # polling it is what knocked it off the network. It is read when somebody
@@ -156,6 +161,40 @@ fi
 chown -R garagebridge:garagebridge "$DEST"
 chmod 600 "$DEST/config.toml"
 chmod 750 "$DEST"
+
+# Parse it before anything restarts on it.
+#
+# A hand edit is the normal way this file changes, and TOML has failure
+# modes that look like nothing: a duplicate key is a hard error, and the
+# only symptom is a service that will not come up. That happened on
+# 2026-11-24 - a second "simulate" line left the bridge crash-looping
+# with the real door still live, and the cause was only visible four
+# screens deep in journalctl.
+#
+# Refusing here costs a second and names the line. Note this runs BEFORE
+# the restart, so a bad config leaves the running service untouched
+# rather than taking it down.
+#
+# Written as -c rather than a heredoc: a heredoc inside $( ) makes bash
+# warn about an unterminated document on every run, and a deploy script
+# that cries wolf is a deploy script nobody reads.
+echo "==> checking the config parses"
+PARSE_CHECK="import sys, tomllib; tomllib.load(open(sys.argv[1], 'rb'))"
+if ! PARSE_ERROR="$(python3 -c "$PARSE_CHECK" "$DEST/config.toml" 2>&1)"; then
+    echo >&2
+    echo "    REFUSED - $DEST/config.toml does not parse:" >&2
+    echo >&2
+    echo "        ${PARSE_ERROR##*: }" >&2
+    echo >&2
+    echo "    Nothing has been restarted. Fix the file and run this again:" >&2
+    echo >&2
+    echo "        sudo nano $DEST/config.toml" >&2
+    echo >&2
+    echo "    A duplicate key is the usual cause - TOML rejects a setting" >&2
+    echo "    that appears twice. Change the existing line rather than" >&2
+    echo "    adding a second one." >&2
+    exit 1
+fi
 
 echo "==> installing the system unit"
 install -m 644 "$DEST/deploy/garagebridge.service" /etc/systemd/system/garagebridge.service

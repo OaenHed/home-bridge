@@ -1,5 +1,7 @@
 package com.bradallan.garagedoor.net
 
+import com.bradallan.garagedoor.ui.Press
+
 /**
  * What the app needs from the garage bridge.
  *
@@ -31,6 +33,19 @@ interface GarageBridge {
      * flows one way - the bridge reads the sensor and tells us. Telling it
      * back could never catch anything the intent does not, and could only
      * interrupt presses that were right.
+     *
+     * [holdSeconds] is how long NOTHING should be allowed to act if this
+     * press turns out to be interrupted - the beat that lets somebody who
+     * cannot see the door notice it did something unexpected.
+     *
+     * It is sent rather than configured on the bridge because it is this
+     * surface's number: the glyph flashes for exactly this long, so the
+     * flash and the lock are one value instead of two that have to agree.
+     * A surface with a different way of saying "wait" may reasonably want
+     * a different length, and nothing physical governs it.
+     *
+     * Zero means no pause at all. The bridge supplies no minimum of its
+     * own - a client that wants the door locked for everyone says so.
      */
-    suspend fun press(intent: String? = null): BridgeResult
+    suspend fun press(press: Press?): BridgeResult
 }

@@ -48,12 +48,26 @@ from .device import Clock, DeviceUnreachable, DoorDevice
 from .doorstate import Direction, DoorPosition, DoorStatus, Interruption, NextAction
 
 
+# A door caught a hair from the end would otherwise be called arrived
+# before anybody could read the screen saying it was moving.
+MIN_TRAVEL_SECONDS = 1.0
+
+
 class PressResult(enum.Enum):
     PRESSED = "pressed"
     OFFLINE = "offline"
     # The press declared an intent the door disagreed with. Nothing was
     # pulsed. Pressing again goes through - see Interruption.
     INTERRUPTED = "interrupted"
+    # A press that arrived during the hold an interruption opened. Nothing
+    # was pulsed and nothing was queued.
+    #
+    # This is a SEPARATE result from INTERRUPTED because it answers a
+    # different question. Interrupted means "the door is not what you
+    # think". Held means "you have already been told that, and the pause
+    # is not over". A client that cannot tell them apart cannot say
+    # anything useful about either.
+    HELD = "held"
 
 
 @dataclass(frozen=True)
@@ -61,6 +75,11 @@ class PressOutcome:
     result: PressResult
     status: DoorStatus
     interruption: Interruption | None = None
+    # Seconds left on the hold, for a HELD outcome. The client shows this
+    # rather than counting down a copy of its own - the hold is the
+    # bridge's rule, so the bridge is the only thing entitled to say when
+    # it ends.
+    seconds_remaining: float = 0.0
 
     @property
     def http_status(self) -> int:
@@ -70,12 +89,20 @@ class PressOutcome:
             # Not an error: the request was understood and deliberately not
             # performed. 409 says the state conflicts with the premise.
             return 409
+        if self.result is PressResult.HELD:
+            # 429 rather than another 409: the premise has not changed
+            # since the 409 that preceded it, only the clock has. "Too
+            # many requests" is exactly what this is, and Retry-After is
+            # the standard way to say how long - see seconds_remaining.
+            return 429
         return 202
 
     def as_json(self) -> dict:
         body = {"result": self.result.value, "door": self.status.as_json()}
         if self.interruption is not None:
             body["interrupt"] = self.interruption.as_json()
+        if self.result is PressResult.HELD:
+            body["secondsRemaining"] = round(self.seconds_remaining, 2)
         return body
 
 
@@ -88,7 +115,11 @@ class DoorController:
         close_seconds: float = 11.0,
         close_grace_seconds: float = 5.0,
         offline_after_failures: int = 3,
-        confirm_window_seconds: float = 30.0,
+        # Two minutes, not thirty seconds. The offer has to survive
+        # somebody reading a warning, deciding, and reaching for the
+        # screen - a machine-scale timeout turns a considered second
+        # press into a fresh interruption with nothing explaining why.
+        confirm_window_seconds: float = 120.0,
         logger: logging.Logger | None = None,
     ) -> None:
         self._device = device
@@ -108,14 +139,37 @@ class DoorController:
         self._close_failed = False
         self._seen_sensor = False
         self._position_since = clock.monotonic()
+        # Dead-reckoned distance from shut, 0.0 to 1.0, or None when we
+        # have no honest idea. Used for the travel ESTIMATE and nothing
+        # else - never for next_action, never for the safety check. See
+        # _settle_travelled.
+        self._travelled: float | None = None
+        self._travel_expected = open_seconds
         self._lock = asyncio.Lock()
         # Set when a press was interrupted. While it holds, the next press
         # goes through whatever it declares - the driver has now been shown
         # the real state and pressed anyway, which is the informed press the
         # interrupt existed to get.
         self._confirm_until = 0.0
+        # Set alongside it. Nothing at all is honoured until this passes.
+        self._hold_until = 0.0
+        # Kept so a press during the hold can be answered with the reason
+        # it is being held, rather than a bare refusal. The caller may be
+        # a different client from the one that was told the first time.
+        self._held_interruption: Interruption | None = None
 
     # -- what the car is told ---------------------------------------------
+
+    @property
+    def confirm_seconds(self) -> float:
+        """How long an interruption's offer stands.
+
+        Published because the screen has to show the offer for exactly as
+        long as it is good for. If the app kept its own figure the two
+        would drift apart silently, and a press arriving into the gap
+        would be met by a second interruption with no account of why.
+        """
+        return self._confirm_window
 
     @property
     def status(self) -> DoorStatus:
@@ -131,13 +185,70 @@ class DoorController:
         )
 
     def _applicable_travel(self) -> float:
-        """How long the CURRENT movement takes, for whoever is watching.
+        """How long the current movement has LEFT, for whoever is watching.
 
         Callers get one number because they only ever need one: the app
         flashes for the duration of what is happening now, and reads once
-        when it should be over. Which of the two that is depends on which
-        way the door is going.
+        when it should be over.
+
+        It used to be a whole traverse every time, which made a reversal
+        look broken. Stop a closing door two seconds in and it only has
+        two seconds to climb back, but the screen flashed for twelve and
+        the bridge did not admit the door had arrived until eleven
+        seconds after it had. An intentional reversal is nearly always an
+        "I did not mean that" moments after starting, so the case that
+        looked worst was the case that happens most.
+
+        This is the SAME number the bridge judges arrival by - see
+        _begin_travel. Reporting a short estimate while still waiting a
+        full traverse before believing the door got there would have the
+        client read, find it still moving, and read again on the same
+        short interval: a polling loop assembled out of two numbers that
+        disagreed.
         """
+        if self._position.is_moving:
+            return self._travel_expected
+        if self._position is DoorPosition.CLOSING:
+            return self._close_seconds
+        return self._open_seconds
+
+    def _settle_travelled(self, now: float) -> None:
+        """Bank the distance covered by the movement that is ending.
+
+        Dead reckoning, and worth being honest about: there is one reed
+        switch and it only reports fully closed, so this is inference
+        from timings of presses the bridge itself issued. The wall button
+        and the remote move the door without telling us, and then this is
+        measuring something that did not happen.
+
+        That is why it is used for NOTHING but the travel estimate. It
+        does not reach next_action, it does not reach the safety check,
+        and a press is never refused or allowed on the strength of it.
+        The worst a wrong figure can do is flash for the wrong length.
+        """
+        if self._travelled is None:
+            return
+        elapsed = now - self._position_since
+        if self._position is DoorPosition.OPENING:
+            self._travelled = min(1.0, self._travelled + elapsed / self._open_seconds)
+        elif self._position is DoorPosition.CLOSING:
+            self._travelled = max(0.0, self._travelled - elapsed / self._close_seconds)
+
+    def _begin_travel(self) -> None:
+        """How long the movement just started should take."""
+        if self._travelled is None or not self._position.is_moving:
+            # No usable idea where it is, so promise nothing clever.
+            self._travel_expected = self._applicable_full_travel()
+            return
+        if self._position is DoorPosition.OPENING:
+            remaining = (1.0 - self._travelled) * self._open_seconds
+        else:
+            remaining = self._travelled * self._close_seconds
+        # A floor, because a door caught a hair from the end would
+        # otherwise be declared arrived before anybody could read it.
+        self._travel_expected = max(MIN_TRAVEL_SECONDS, remaining)
+
+    def _applicable_full_travel(self) -> float:
         if self._position is DoorPosition.CLOSING:
             return self._close_seconds
         return self._open_seconds
@@ -166,9 +277,27 @@ class DoorController:
         if direction is not None:
             self._direction = direction
         if position is not self._position:
+            now = self._clock.monotonic()
+            # Bank the movement that is ending before the clock is reset.
+            self._settle_travelled(now)
             self._log.info("door %s -> %s", self._position.value, position.value)
             self._position = position
-            self._position_since = self._clock.monotonic()
+            self._position_since = now
+
+            # The two positions we ever actually know, pinned. CLOSED is
+            # the reed switch; OPEN is the end of a traverse we timed.
+            if position is DoorPosition.CLOSED:
+                self._travelled = 0.0
+            elif position is DoorPosition.OPEN:
+                self._travelled = 1.0
+            elif position in (DoorPosition.UNKNOWN, DoorPosition.NOT_CLOSED):
+                # Somewhere, and no honest way to say where - a close that
+                # never completed, or a door found open with no history.
+                # Guessing here is what would make the estimate confidently
+                # wrong rather than merely absent.
+                self._travelled = None
+
+            self._begin_travel()
 
     # -- observing ---------------------------------------------------------
 
@@ -207,12 +336,17 @@ class DoorController:
         elapsed = self._clock.monotonic() - self._position_since
 
         if self._position is DoorPosition.OPENING:
-            if elapsed >= self._open_seconds:
+            # The estimate the caller was handed, not a whole traverse.
+            # If these two disagreed, a client reading when it was told
+            # to would find the door still moving and read again on the
+            # same short interval - a polling loop built out of two
+            # numbers nobody obliged to match.
+            if elapsed >= self._travel_expected:
                 self._move_to(DoorPosition.OPEN, Direction.UP)
             return self.status
 
         if self._position is DoorPosition.CLOSING:
-            if elapsed >= self._close_seconds + self._close_grace_seconds:
+            if elapsed >= self._travel_expected + self._close_grace_seconds:
                 # It was asked to shut and the switch never closed. Either
                 # something stopped it or it reversed off an obstruction, and
                 # nothing observable tells those apart - so make no promise
@@ -231,7 +365,12 @@ class DoorController:
 
     # -- acting ------------------------------------------------------------
 
-    async def press(self, intent: NextAction | None = None) -> PressOutcome:
+    async def press(
+        self,
+        intent: NextAction | None = None,
+        hold_seconds: float = 0.0,
+        open_guard_seconds: float = 0.0,
+    ) -> PressOutcome:
         """One pulse, unless the door disagrees with what was declared.
 
         `intent` is what the press is FOR - "open", for a garage button -
@@ -242,6 +381,51 @@ class DoorController:
         None is the old behaviour and always pulses. The wall button in the
         garage is used by somebody who can see the door, and is never
         checked.
+
+        `hold_seconds` is how long NOTHING may act if this press turns out
+        to be interrupted. It arrives with the press rather than living
+        here, and that is deliberate on two counts.
+
+        It is the caller's number. The pause is a human decision - a beat
+        to notice that the door did something unexpected - made by the
+        surface a human is looking at, and a different surface may want a
+        different one. Nothing physical governs it.
+
+        And the caller is already counting it. The screen flashes for
+        exactly this long. Holding a second copy here would be two numbers
+        that must agree with nothing obliging them to, which is how the
+        thirty-second confirm window ended up behind a six-second notice.
+        Sent with the press, the flash and the lock are the same value by
+        construction.
+
+        There is no floor. A caller that asks for nothing gets no hold,
+        and that is its own bug to fix - the bridge respects what it was
+        told rather than second-guessing it.
+
+        What the bridge does own is that the hold applies to EVERYONE. It
+        is a lock on the door, not on a button. Two people in two cars, or
+        one person with the app open and a widget on the home screen - a
+        pause that only stopped the surface that caused it would leave the
+        door open to every other one, and the hazard is a person standing
+        underneath, who does not care which phone pressed.
+
+        `open_guard_seconds` is the other pause, and it is nothing to do
+        with anybody's attention. A door that has just lifted off the
+        floor must not be reversed yet: the opener's deceleration ramp is
+        sized for a full travel, so a close beginning a few inches up runs
+        out of distance before it runs out of speed and drives the door
+        into the concrete.
+
+        It is a STANDING INSTRUCTION, not a prediction - the caller cannot
+        know whether its press will start the door from shut, because only
+        the sensor read inside this method settles that. So the caller
+        states the policy on every press and the bridge applies it in the
+        one case it fits: a pulse that went out as OPEN, which by
+        construction happens only when the sensor read closed. A door
+        already stopped partway is off the floor and has no such problem.
+
+        The two never both apply. One answers an interruption, the other a
+        pulse that fired, and a press is only ever one of those.
         """
         async with self._lock:
             await self.refresh()
@@ -249,13 +433,52 @@ class DoorController:
             if not self._online:
                 return PressOutcome(PressResult.OFFLINE, self.status)
 
+            now = self._clock.monotonic()
+
+            # The hold, enforced before anything else is considered.
+            #
+            # Checked ahead of the disagreement so that it applies no
+            # matter what the press declares. A press during the hold is
+            # refused on the grounds of the clock alone - re-examining the
+            # door first would let a press that happens to agree slip
+            # through the pause, and the pause is not about agreement. It
+            # is about somebody who cannot see the door being given time
+            # after it did something they did not expect.
+            #
+            # A REFUSED PRESS HAS NO EFFECTS. None at all: it does not
+            # move the door, does not set a hold, does not reset one, and
+            # its own hold_seconds is discarded unread. Everything else
+            # follows from that single rule rather than being a rule of
+            # its own - drumming on the button can neither extend the
+            # pause nor cut it short, because nothing the refused press
+            # asked for happened. Nothing is queued either: a press banked
+            # here and honoured at the end is the very reflex the pause
+            # exists to break, arriving three seconds late.
+            if now < self._hold_until:
+                self._log.info("press held: %.1fs left", self._hold_until - now)
+                return PressOutcome(
+                    PressResult.HELD,
+                    self.status,
+                    self._held_interruption,
+                    seconds_remaining=self._hold_until - now,
+                )
+
             interruption = self._disagreement(intent)
             if interruption is not None:
-                self._confirm_until = self._clock.monotonic() + self._confirm_window
-                self._log.info("press interrupted: %s", interruption.message)
+                # The caller's number, honoured as given.
+                self._hold_until = now + hold_seconds
+                self._confirm_until = now + self._confirm_window
+                self._held_interruption = interruption
+                self._log.info(
+                    "press interrupted: %s (holding %.1fs)",
+                    interruption.message,
+                    hold_seconds,
+                )
                 return PressOutcome(PressResult.INTERRUPTED, self.status, interruption)
 
             self._confirm_until = 0.0
+            self._hold_until = 0.0
+            self._held_interruption = None
 
             # The value the MSG100 will actually act on - NOT the caller's
             # intent, which is a different thing entirely and must not be
@@ -275,6 +498,18 @@ class DoorController:
 
             self._close_failed = False
             self._apply_expected_effect()
+
+            # relay_target is OPEN only when the sensor read closed, so
+            # this is exactly "a pulse that started the door off the
+            # floor" and nothing else. See the docstring for why reversing
+            # inside it hits the concrete.
+            self._held_interruption = None
+            if relay_target is DoorPosition.OPEN and open_guard_seconds > 0.0:
+                self._hold_until = now + open_guard_seconds
+                self._log.info("opening - guarded for %.1fs", open_guard_seconds)
+            else:
+                self._hold_until = 0.0
+
             self._log.info("pressed -> %s", self._position.value)
             return PressOutcome(PressResult.PRESSED, self.status)
 
@@ -337,6 +572,7 @@ class DoorController:
             message=self._disagreement_message(),
             recovery_action=expected,
             sensor_closed=self._sensor_closed,
+            confirm_seconds=self._confirm_window,
         )
 
     def _disagreement_message(self) -> str:

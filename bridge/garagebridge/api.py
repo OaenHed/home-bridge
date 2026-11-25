@@ -41,6 +41,20 @@ from .doorstate import NextAction
 
 LOGGER = logging.getLogger(__name__)
 
+# A ceiling on a requested hold, NOT a floor.
+#
+# The caller's pause is honoured as given - that is the whole design, and
+# there is deliberately no minimum. But the hold locks a real door against
+# every client, so a malformed number must not be able to wedge it shut:
+# holdSeconds of 999999 is eleven days of a garage nobody can operate.
+#
+# Ten seconds, because there is no honest reason to ask for longer. The
+# attention beat is three and the opener's own soft-start is two; anything
+# approaching this is a bug in the caller rather than a pause somebody
+# chose. Anything past it is treated as absent rather than clamped - a
+# caller sending nonsense has not expressed a pause we can honour.
+MAX_HOLD_SECONDS = 10.0
+
 
 def create_app(
     controller: DoorController,
@@ -80,7 +94,16 @@ def create_app(
         body: dict | None = Body(default=None),
         device: DeviceToken = Depends(require_token),
     ) -> JSONResponse:
-        outcome = await controller.press(_declared_intent(body))
+        # Two standing instructions, sent on every press. The caller
+        # cannot know which will apply - whether a press interrupts, or
+        # starts the door off the floor, is settled by a sensor read
+        # inside the controller - so it states both policies and the
+        # bridge applies whichever fits.
+        outcome = await controller.press(
+            _declared_intent(body),
+            hold_seconds=_requested_pause(body, "holdSeconds"),
+            open_guard_seconds=_requested_pause(body, "openGuardSeconds"),
+        )
         # The line that makes the journal answer "who opened the garage at
         # 3am", which is the question a log of a door actually gets asked.
         LOGGER.info(
@@ -339,3 +362,29 @@ def _declared_intent(body: dict | None) -> NextAction | None:
         return NextAction(declared.strip().lower())
     except ValueError:
         return None
+
+
+def _requested_pause(body: dict | None, field: str) -> float:
+    """A pause the caller is asking the door to take, in seconds.
+
+    Read as leniently as the intent, and for the same reason: a client we
+    cannot parse should still be able to work the door.
+
+    Absent means ZERO, not a default. There is no floor, deliberately -
+    the bridge obeys what the caller asked for rather than supplying a
+    rule nobody chose. A client that wants a pause says so.
+
+    Negative, absurd and non-numeric values are discarded rather than
+    rejected. A pause is a lock on a real door, so there has to be a
+    point past which a malformed number cannot wedge it shut. The bool
+    check is not pedantry: in Python `True` is an int, and would
+    otherwise be read as a one-second hold.
+    """
+    if not body:
+        return 0.0
+    requested = body.get(field)
+    if not isinstance(requested, (int, float)) or isinstance(requested, bool):
+        return 0.0
+    if requested <= 0.0 or requested > MAX_HOLD_SECONDS:
+        return 0.0
+    return float(requested)

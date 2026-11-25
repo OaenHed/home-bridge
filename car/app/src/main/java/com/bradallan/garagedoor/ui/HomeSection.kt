@@ -11,7 +11,24 @@ import com.bradallan.garagedoor.config.HomeSnapshot
  * the moment two things in the grid could have said it, and a toast that
  * has to be traced back to a button is worse than no toast.
  */
-class Toast(val deviceId: String, val text: String)
+class Toast(
+    val deviceId: String,
+    val text: String,
+    /**
+     * How long it should stand, decided by whoever had something to say.
+     *
+     * Carried rather than assumed, because the status line used to fade
+     * every passing remark after a flat four seconds whatever it was.
+     * That made three numbers out of one interaction - the bridge's
+     * window, the app's hold, and this fade - and the offer to press
+     * again vanished long before the window it described had shut.
+     *
+     * A message that must be acted on lives as long as the action is
+     * good for. A message that is merely acknowledging a press can go as
+     * soon as it has been read.
+     */
+    val millis: Long
+)
 
 /**
  * The section as it stands right now: its title, and who is in it.
@@ -34,7 +51,7 @@ class HomeSection(
     private val config: HomeConfig,
     private val snapshot: HomeSnapshot,
     private val vehicle: VehicleState,
-    private val onActivate: (String, String?) -> Unit
+    private val onActivate: (String, Press) -> Unit
 ) {
 
     val title: String
@@ -42,7 +59,7 @@ class HomeSection(
 
     val devices: List<HomeDevice>
         get() = config.enabledDevices.map { device ->
-            device.device(snapshot, vehicle) { intent -> onActivate(device.id, intent) }
+            device.device(snapshot, vehicle) { press -> onActivate(device.id, press) }
         }
 
     /**
@@ -69,8 +86,9 @@ class HomeSection(
      * [toast] is the way forward offered after a held press - "Push again
      * to close" - and like everything else a device says, it goes out
      * under that device's name. It outranks the devices' own captions
-     * because it is the only thing on screen the driver has to act on, and
-     * it is not a fault, so it fades like any other passing remark.
+     * because it is the only thing on screen the driver has to act on,
+     * and it stands for as long as it says it does rather than for the
+     * glance a caption gets.
      *
      * [notice] is NOT prefixed: it is the app's own trouble, not any
      * button's, and putting a device name on "Enter the bridge address"

@@ -49,6 +49,25 @@ interface HomeSurface {
 
     /** Height held for the status line whether or not it is showing. */
     val captionHeight: Dp
+
+    /**
+     * How long this surface holds a passing remark on the status line.
+     *
+     * Presentation, and so the surface's: it already owns how tall that
+     * line is and what size it is set in. How long a glance lasts is the
+     * same kind of fact, and a phone held in the hand is not a screen
+     * looked at sideways while parking.
+     *
+     * [toast] asks; this grants. A recovery offer may be valid for two
+     * minutes - that is the bridge's business - and it does not follow
+     * that the words sit there for two minutes. They did, and it read as
+     * a screen that had frozen.
+     *
+     * Faults are not covered: they are conditions rather than remarks,
+     * true until something changes, and they hold the line until they
+     * stop being true. See HomeSection.isFault.
+     */
+    fun remarkMillis(toast: Toast?): Long
 }
 
 /**
@@ -59,6 +78,16 @@ interface HomeSurface {
  * proportion than the car for no reason anybody chose.
  */
 abstract class HomeSurfaceBase : HomeSurface {
+
+    /**
+     * The same for both surfaces until there is a reason otherwise.
+     * Overridable because the reason is plausible, not because one
+     * exists today - inventing a difference would be worse than sharing.
+     */
+    override fun remarkMillis(toast: Toast?): Long {
+        return minOf(toast?.millis ?: GLANCE_MILLIS, MAX_REMARK_MILLIS)
+    }
+
 
     override val glyph: Dp
         get() = slot * GLYPH_FRACTION
@@ -102,3 +131,9 @@ class CarSurface : HomeSurfaceBase() {
     override val title: TextUnit = 30.sp
     override val caption: TextUnit = 20.sp
 }
+
+/** A device's own caption: long enough to read in passing. */
+private const val GLANCE_MILLIS = 4_000L
+
+/** Nothing said into the status line is allowed to become furniture. */
+private const val MAX_REMARK_MILLIS = 6_000L

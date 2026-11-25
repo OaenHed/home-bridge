@@ -4,6 +4,7 @@ import com.bradallan.garagedoor.R
 import com.bradallan.garagedoor.ui.DoorLockDevice
 import com.bradallan.garagedoor.ui.HomeDevice
 import com.bradallan.garagedoor.ui.VehicleState
+import com.bradallan.garagedoor.ui.Press
 
 /**
  * The sample lock's configuration.
@@ -63,7 +64,7 @@ class DoorLockConfig(
     override fun device(
         snapshot: HomeSnapshot,
         vehicle: VehicleState,
-        onActivate: (String?) -> Unit
+        onActivate: (Press) -> Unit
     ): HomeDevice {
         return DoorLockDevice(
             name = name,

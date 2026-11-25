@@ -102,8 +102,26 @@ class SectionConfig(
      * screen. It is still read on every request - see BridgeClient - it is
      * simply not something this screen lets you touch.
      */
+    private val traceSetting = ToggleSetting(
+        key("trace"),
+        R.string.setting_trace,
+        store,
+        fallback = false
+    )
+
+    /**
+     * Whether the Diagnostics panel is shown, and whether the trace is
+     * echoed to logcat.
+     *
+     * NOT whether it is collected - that happens always, because it is
+     * free and because the occurrence worth seeing is usually the first
+     * one, before anybody thought to switch anything on.
+     */
+    val showsDiagnostics: Boolean
+        get() = traceSetting.value
+
     override fun settings(): List<Setting> {
-        return listOf(titleSetting, addressSetting)
+        return listOf(titleSetting, addressSetting, traceSetting)
     }
 
     private companion object {

@@ -3,6 +3,7 @@ package com.bradallan.garagedoor
 import com.bradallan.garagedoor.net.BridgeResult
 import com.bradallan.garagedoor.net.DoorStatus
 import com.bradallan.garagedoor.net.GarageBridge
+import com.bradallan.garagedoor.ui.Press
 
 /** A bridge whose answers the test chooses, and which counts what it was asked. */
 class FakeBridge : GarageBridge {
@@ -24,9 +25,14 @@ class FakeBridge : GarageBridge {
         return nextRead
     }
 
-    override suspend fun press(intent: String?): BridgeResult {
+    /** The whole of the last press, pauses included. */
+    var lastPress: Press? = null
+        private set
+
+    override suspend fun press(press: Press?): BridgeResult {
         presses++
-        lastIntent = intent
+        lastPress = press
+        lastIntent = press?.intent
         return nextCommand
     }
 

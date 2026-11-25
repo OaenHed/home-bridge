@@ -89,6 +89,11 @@ class Interruption:
     message: str
     recovery_action: "NextAction"
     sensor_closed: bool
+    # How long the offer stands. Sent to the caller so the screen can show
+    # it for exactly that long: two numbers describing one interaction is
+    # how somebody ends up pressing into a window that closed while the
+    # message telling them about it had already gone.
+    confirm_seconds: float = 120.0
 
     @property
     def recovery_label(self) -> str:
@@ -113,6 +118,7 @@ class Interruption:
             "message": self.message,
             "recoveryAction": self.recovery_action.value,
             "recoveryLabel": self.recovery_label,
+            "confirmSeconds": round(self.confirm_seconds, 1),
         }
 
 
