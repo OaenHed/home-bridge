@@ -148,6 +148,24 @@ string is used as the enrolment phrase when adding a device.">What is this?</spa
     <table id="deviceTable"></table>
     <div class="msg" id="deviceMsg"></div>
   </section>
+  <section id="remote" class="hidden">
+    <h2>Remote access</h2>
+    <table>
+      <tr>
+        <td>External address</td>
+        <td id="remoteIp">-</td>
+      </tr>
+      <tr>
+        <td>Port</td>
+        <td>
+          <input id="remotePort" type="number" min="1" max="65535" style="width:6em">
+          <button id="saveRemotePort">Save</button>
+        </td>
+      </tr>
+    </table>
+    <button id="checkRemote">Check now</button>
+    <div class="msg" id="remoteMsg"></div>
+  </section>
   <section id="activity" class="hidden">
     <h2 id="activityTitle">Activity</h2>
     <div id="activityList"></div>
@@ -338,6 +356,54 @@ async function loadActivity(device, name) {
   // Which view is showing is show()'s business, not this function's.
 }
 
+async function loadRemote() {
+  // Display only. A lease answers through its own call, and omits the
+  // address entirely on a failed check - it never reuses what this page
+  // happens to be showing, stale or not.
+  try {
+    const data = await api("/api/admin/external-address");
+    el("remoteIp").textContent = data.ip
+      ? data.ip + (data.confirmedAt ? " (confirmed " + when(data.confirmedAt).text + ")" : "")
+      : "not yet confirmed";
+    el("remotePort").value = data.port || "";
+    el("remoteMsg").textContent = "";
+  } catch (error) {
+    el("remoteIp").textContent = "-";
+    el("remoteMsg").textContent = error.message;
+    el("remoteMsg").className = "msg bad";
+  }
+}
+
+el("saveRemotePort").onclick = async () => {
+  const port = parseInt(el("remotePort").value, 10);
+  try {
+    await api("/api/admin/external-address", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ port }),
+    });
+    el("remoteMsg").textContent = "Saved.";
+    el("remoteMsg").className = "msg";
+  } catch (error) {
+    el("remoteMsg").textContent = error.message;
+    el("remoteMsg").className = "msg bad";
+  }
+};
+
+el("checkRemote").onclick = async () => {
+  // Blocks, same as a lease would - "check now" means wait for the
+  // answer, not glance at whatever was last cached.
+  el("remoteMsg").textContent = "Checking...";
+  el("remoteMsg").className = "msg";
+  try {
+    await api("/api/admin/external-address/refresh", { method: "POST" });
+    await loadRemote();
+  } catch (error) {
+    el("remoteMsg").textContent = error.message;
+    el("remoteMsg").className = "msg bad";
+  }
+};
+
 async function loadHome() {
   // Read-only. Nothing on this page moves anything.
   try {
@@ -377,6 +443,7 @@ function show(view) {
   el("activity").classList.toggle("hidden", !activity);
   el("home").classList.toggle("hidden", activity);
   el("devices").classList.toggle("hidden", activity);
+  el("remote").classList.toggle("hidden", activity);
   el("navActivity").classList.toggle("on", activity);
   el("navOverview").classList.toggle("on", !activity);
 }
@@ -436,8 +503,10 @@ async function reveal() {
   el("claim").classList.add("hidden");
   el("home").classList.remove("hidden");
   el("devices").classList.remove("hidden");
+  el("remote").classList.remove("hidden");
   el("nav").classList.remove("hidden");
   await loadHome();
+  await loadRemote();
   show("overview");
 }
 

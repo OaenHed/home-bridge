@@ -1,53 +1,12 @@
 package com.bradallan.garagedoor.config
 
 import com.bradallan.garagedoor.R
-import com.bradallan.garagedoor.net.DoorStatus
-import com.bradallan.garagedoor.net.Interruption
-import com.bradallan.garagedoor.ui.HomeDevice
-import com.bradallan.garagedoor.ui.VehicleState
-import com.bradallan.garagedoor.ui.Press
+import com.bradallan.garagedoor.press.Canvas
+import com.bradallan.garagedoor.press.Press
+// Aliased: the new press.Press is the state object, this is the
+// request value sent with one. The old name goes when the old
+// path does - see garage.Pulse, which already describes it better.
 
-/**
- * Everything the bridge last told us, in one value.
- *
- * Devices read what they need and ignore the rest. One field today; a lock
- * and a camera will add their own rather than widening a single status
- * object that would then mean different things to different readers.
- */
-class HomeSnapshot(
-    val door: DoorStatus?,
-    /**
-     * Presses currently being held back, by device id.
-     *
-     * Keyed rather than carried on the device state because an
-     * interruption is about a press, not about the device - the door is
-     * perfectly fine, it is the press that was wrong.
-     */
-    val interruptions: Map<String, Interruption> = emptyMap(),
-    /** Devices with a press in flight, by id. */
-    val busy: Set<String> = emptySet(),
-    /**
-     * Devices the bridge is holding at this client's own request, by id.
-     *
-     * Distinct from an interruption: nothing is wrong and nothing was
-     * refused. A press worked, and it asked the bridge to leave the
-     * thing alone for a moment afterwards - a door lifting off the floor
-     * must not be reversed into the concrete.
-     *
-     * The client knows the duration because it CHOSE it. It does not ask
-     * the bridge whether the hold was applied; it only ever asks for one
-     * in the case where it would be, and over-greying itself for two
-     * seconds after a stale guess is harmless.
-     */
-    val holding: Set<String> = emptySet(),
-    /**
-     * Whether the bridge answered last time we tried.
-     *
-     * True before any attempt has been made - unasked is not unreachable -
-     * and false only once a try has actually failed.
-     */
-    val reachable: Boolean = true
-)
 
 /**
  * The four settings every button has, plus the ability to build itself.
@@ -57,9 +16,15 @@ class HomeSnapshot(
  * needs through [deviceSettings], and builds its live device. Everything a
  * camera and a door lock have in common is already here.
  *
- * Note the split from HomeDevice. A device is a snapshot - built from one
- * reading and thrown away on the next - while its configuration outlives
- * every reading. Keeping them apart is what lets the device stay immutable.
+ * Note the split from the live control. This is the PERSISTED half - what
+ * the owner named it, whether it is switched on, which slot it sits in -
+ * and it outlives every run of the app. A Control is the running half: it
+ * is built once when the screen appears, holds whatever Press currently
+ * speaks for the device, and goes away with the screen.
+ *
+ * The configuration is therefore the thing that may be read at any time,
+ * and the Control is the thing that must never be rebuilt behind a press
+ * that is still running.
  */
 abstract class DeviceConfig(
     id: String,
@@ -113,10 +78,19 @@ abstract class DeviceConfig(
     /** Whatever this kind of device needs beyond the common four. */
     protected abstract fun deviceSettings(): List<Setting>
 
-    /** Build the live device for one reading. */
-    abstract fun device(
-        snapshot: HomeSnapshot,
-        vehicle: VehicleState,
-        onActivate: (Press) -> Unit
-    ): HomeDevice
+    /**
+     * The Press this device starts out holding.
+     *
+     * Declared here because this class already builds its device from
+     * the settings it owns, so it is the thing that knows whether the
+     * garage is set to detect the door - and nothing outside needs to
+     * tell a garage from a lock.
+     *
+     * The system issues ONE interrupt at startup. A device with nothing
+     * to do draws its resting look and returns; a device with startup
+     * work does it here, through a Press, rather than in a conditional
+     * inside a screen.
+     */
+    abstract fun startup(canvas: Canvas): Press
+
 }

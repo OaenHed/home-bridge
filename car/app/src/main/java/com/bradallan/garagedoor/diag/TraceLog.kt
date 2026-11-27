@@ -1,4 +1,4 @@
-package com.bradallan.garagedoor.ui
+package com.bradallan.garagedoor.diag
 
 import android.content.Context
 import android.util.Log
@@ -24,7 +24,7 @@ import java.util.Locale
  * Bounded hard. This sits in a car for years and nothing prunes it but
  * this class.
  */
-class TraceLog(context: Context) {
+class TraceLog(context: Context) : TraceSink {
 
     private val file = File(context.filesDir, "trace.log")
 
@@ -35,7 +35,7 @@ class TraceLog(context: Context) {
      * the thing it is diagnosing is worse than no diagnostic, and a full
      * disk must not stop the garage door opening.
      */
-    fun append(line: String) {
+    override fun append(line: String) {
         try {
             file.appendText(stamp() + "  " + line + "\n")
             if (file.length() > MAX_BYTES) {

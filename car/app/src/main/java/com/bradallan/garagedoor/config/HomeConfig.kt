@@ -1,6 +1,14 @@
 package com.bradallan.garagedoor.config
 
 import android.content.Context
+import com.bradallan.garagedoor.diag.Trace
+import com.bradallan.garagedoor.diag.TraceLog
+import com.bradallan.garagedoor.garage.BridgeOpener
+import com.bradallan.garagedoor.garage.OpenerController
+import com.bradallan.garagedoor.net.BridgeClient
+import com.bradallan.garagedoor.press.Appearance
+import com.bradallan.garagedoor.press.Control
+import com.bradallan.garagedoor.press.ObservedCanvas
 import com.bradallan.garagedoor.R
 
 /**
@@ -19,6 +27,23 @@ class HomeConfig(context: Context) {
 
     private val store = SettingsStore(context)
 
+    /**
+     * The client's record of what it did to itself.
+     *
+     * Collected always and written to a file, because the occurrence
+     * worth having is usually the first one - before anybody thought to
+     * switch anything on. The SETTING only controls the logcat echo and
+     * whether the panel is shown, which is all it ever could control
+     * usefully: there is no adb on a Polestar.
+     *
+     * The flag is read through a function, not copied, for the same
+     * reason the token is: this outlives the screen that built it.
+     */
+    private val trace = Trace(
+        toLogcat = { section.showsDiagnostics },
+        log = TraceLog(context.applicationContext)
+    )
+
     val section: SectionConfig = SectionConfig(
         store = store,
         defaultTitle = context.getString(R.string.app_name),
@@ -30,12 +55,63 @@ class HomeConfig(context: Context) {
      *
      * A lock or a camera is added to this list and nowhere else.
      */
+    /**
+     * What the garage is reached through today.
+     *
+     * Built here because the address and the token belong to the
+     * section, and suppliers rather than values for the reason
+     * BridgeClient has always taken them that way: this outlives the
+     * screen that made it, and a copy taken at construction is the one
+     * that was current before anybody enrolled.
+     *
+     * It is a BridgeOpener only incidentally. A Nest, or an opener with
+     * its own cloud, is a different OpenerController here and nothing
+     * above this line changes.
+     */
+    private val opener: OpenerController = BridgeOpener(
+        BridgeClient(
+            addresses = { section.bridgeAddresses() },
+            token = { section.token }
+        ),
+        trace = trace
+    )
+
     private val allDevices: List<DeviceConfig> = listOf(
-        GarageDoorConfig(store, context.getString(R.string.device_garage)),
+        GarageDoorConfig(store, context.getString(R.string.device_garage), opener),
         // A shell with nothing behind it, kept so the grid can be judged
         // with more than one button in it. Disable it in Settings.
         DoorLockConfig(store, context.getString(R.string.device_lock))
     )
+
+    /**
+     * One live control per enabled device, built once.
+     *
+     * Built HERE and remembered by the caller, never rebuilt per
+     * composition: a Control holds the object that currently speaks for
+     * its device, and rebuilding one mid-routine would throw away a
+     * press that is still running.
+     */
+    fun controls(): List<Control> {
+        return enabledDevices.map { device ->
+            // Both chokepoints get the trace: the canvas records every
+            // frame drawn, the control records every press and handover.
+            // Between them that is the whole story of a press, and
+            // nothing in the routines themselves has to know.
+            val canvas = ObservedCanvas(
+                initial = Appearance(colour = R.color.polestar_disabled),
+                trace = trace,
+                name = device.name
+            )
+            Control(
+                id = device.id,
+                name = device.name,
+                glyph = device.glyph,
+                canvas = canvas,
+                startup = device.startup(canvas),
+                trace = trace
+            )
+        }
+    }
 
     /** In the order the grid will show them. */
     val devices: List<DeviceConfig>

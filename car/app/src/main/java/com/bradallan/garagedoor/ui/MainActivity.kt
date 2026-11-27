@@ -22,24 +22,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bradallan.garagedoor.R
 import com.bradallan.garagedoor.config.HomeConfig
-import com.bradallan.garagedoor.config.HomeSnapshot
-import com.bradallan.garagedoor.net.BridgeClient
-import com.bradallan.garagedoor.net.Interruption
 import com.bradallan.garagedoor.widget.GarageWidgetProvider
 
 /** Below this the screen is a hand, not a dashboard. */
@@ -74,22 +68,15 @@ class MainActivity : ComponentActivity() {
      */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Everything the screen needs comes from here: the opener, the
+        // trace and one Control per enabled device. There is no view
+        // model any more - a Control already holds the object that
+        // speaks for its device, and that was the only state a view
+        // model was keeping.
         val config = HomeConfig(this)
-        // Suppliers, not values. The view model outlives this activity,
-        // so a client built from a copied token would keep presenting the
-        // one that was current at first launch - which, right after
-        // enrolling, is the one that no longer exists.
-        // A supplier, not a value: this outlives the screen, and the
-        // owner can turn tracing on without restarting the app.
-        val trace = Trace({ config.section.showsDiagnostics }, TraceLog(this))
-        val client = BridgeClient(
-            addresses = { BridgeClient.splitAddresses(config.section.baseUrl) },
-            token = { config.section.token }
-        )
         setContent {
             GarageDoorTheme {
-                val model: DoorViewModel = viewModel(factory = DoorViewModel.Factory(client, trace))
-                HomeScreen(model, config, ::openSettings)
+                HomeScreen(config, ::openSettings)
             }
         }
     }
@@ -101,10 +88,10 @@ class MainActivity : ComponentActivity() {
     /**
      * Redraw with whatever settings now say.
      *
-     * NOT for credentials - those are read per request, because recreating
-     * cannot fix them: DoorViewModel is retained across recreate(), so it
-     * keeps whatever client it was first given. This is only so a renamed
-     * section or a newly enabled device shows up.
+     * NOT for credentials - those are read per request, through the
+     * suppliers BridgeClient is built with, so they are already current
+     * without this. It is only so a renamed section or a newly enabled
+     * device shows up.
      */
     override fun onRestart() {
         super.onRestart()
@@ -123,65 +110,60 @@ class MainActivity : ComponentActivity() {
  * the drift worth avoiding, so it is gone.
  */
 @Composable
-private fun HomeScreen(model: DoorViewModel, config: HomeConfig, onSettings: () -> Unit) {
-    val state by model.state.collectAsStateWithLifecycle()
+private fun HomeScreen(config: HomeConfig, onSettings: () -> Unit) {
     val surface = homeSurface()
 
-    // One read when the screen comes forward, or none at all. Never a loop.
-    //
-    // Nothing is read when the garage is content to draw itself closed,
-    // which is the default. The safety check does not depend on this: a
-    // press declares "open" whatever is on screen, and the bridge checks
-    // it against the door it reads itself.
-    //
-    // The second clause is a retry, and it is why this runs on RESUME
-    // rather than once on first composition. A single transient failure -
-    // one dropped packet, a moment of wifi, a bridge restarting - sets a
-    // message, and with nothing polling there was no path back: the app
-    // sat on "Can't reach the garage" for as long as it was left open,
-    // over a bridge that had been answering for an hour. The only thing
-    // that cleared it was a press, which is exactly what somebody reading
-    // "can't reach the garage" will not trust.
-    //
-    // isReachable is false only after an attempt that FAILED. Before
-    // anything has been tried there is no status and no message, so a
-    // fresh start does not read twice.
-    // Keyed only on the settings, never on the state it inspects. Keying
-    // on reachability would re-fire the effect every time that flipped,
-    // which is a retry loop wearing a different hat; the trigger is
-    // coming to the foreground and nothing else. The state is read live
-    // inside, so it is whatever is true at the moment of resuming rather
-    // than whatever was true when this composed.
-    LifecycleResumeEffect(config.section.isConfigured, config.readsOnStart) {
-        val failed = !model.state.value.isReachable
-        if (config.section.isConfigured && (config.readsOnStart || failed)) {
-            model.refreshNow()
-        }
-        onPauseOrDispose { }
+    /**
+     * Built ONCE, never per composition.
+     *
+     * A Control holds the object that currently speaks for its device,
+     * so rebuilding one mid-routine would discard a press that is still
+     * running. Keyed on nothing: a renamed section or a re-enrolled
+     * token does not justify throwing away a door that is halfway open.
+     */
+    val controls = remember { config.controls() }
+    val scope = rememberCoroutineScope()
+
+    /**
+     * Startup is one interrupt, not a special path.
+     *
+     * A device with nothing to do draws its resting look and returns; a
+     * garage set to detect the door reads it, through a Press like any
+     * other. The two conditions and the retry that used to live in this
+     * file are a choice of object in DeviceConfig now.
+     */
+    LaunchedEffect(controls) {
+        controls.forEach { control -> launch { control.press() } }
     }
 
-    // A phone is never driving. The car substitutes its own answer; see
-    // VehicleState for why this is a seam rather than a constant.
-    val vehicle = remember { ParkedVehicle() }
-    val snapshot = HomeSnapshot(
-        door = state.status,
-        interruptions = interruptionsFor(state),
-        busy = if (state.busy) setOf(GarageDoorDevice.ID) else emptySet(),
-        holding = if (state.holding) setOf(GarageDoorDevice.ID) else emptySet(),
-        reachable = state.isReachable
-    )
-    // Bumped when a device with no bridge behind it changes itself, so
-    // the grid redraws. The garage needs none of this - its state arrives
-    // in the press response.
-    var revision by remember { mutableIntStateOf(0) }
-    val section = remember(state, revision, surface) {
-        HomeSection(config, snapshot, vehicle) { id, press ->
-            if (id == GarageDoorDevice.ID) {
-                model.press(id, press)
-            } else {
-                revision++
-            }
+    /**
+     * Coming back to the foreground re-checks. It never acts.
+     *
+     * This is a RETRY, and it is why it hangs off resume rather than
+     * first composition. A single transient failure - one dropped
+     * packet, a moment of wifi, a bridge restarting - used to latch:
+     * with nothing polling there was no path back, so the app sat on
+     * "Can't reach the garage" for as long as it was left open, over a
+     * bridge that had been answering for an hour. The only thing that
+     * cleared it was a press, which is exactly what somebody reading
+     * that message will not risk.
+     *
+     * The screen decides nothing about what a refresh means. Each
+     * control asks whatever currently speaks for it, and most of them
+     * decline - a routine mid-flight, a device that assumes rather than
+     * asks, a control with nothing behind it. Only a state that was
+     * given a way to re-read does anything, and what it was given
+     * cannot pulse. See Press.refresh.
+     *
+     * Keyed on the settings, never on anything it inspects: keying on
+     * reachability would re-fire every time that flipped, which is a
+     * retry loop wearing a different hat.
+     */
+    LifecycleResumeEffect(config.section.isConfigured) {
+        if (config.section.isConfigured) {
+            controls.forEach { control -> scope.launch { control.refresh() } }
         }
+        onPauseOrDispose { }
     }
 
     Scaffold { padding ->
@@ -198,50 +180,18 @@ private fun HomeScreen(model: DoorViewModel, config: HomeConfig, onSettings: () 
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                HomeTile(
-                    section = section,
+                ControlTile(
+                    title = config.section.title,
+                    controls = controls,
                     surface = surface,
-                    notice = noticeFor(state, config),
-                    toast = state.toast,
                     onSettings = onSettings,
+                    onPress = { control -> scope.launch { control.press() } },
                     modifier = Modifier.fillMaxWidth()
                 )
                 AddToHomeScreen(surface)
             }
         }
     }
-}
-
-/**
- * Which devices are currently holding a press back.
- *
- * One entry at most today, because there is one device and one press in
- * flight. The map is keyed by device so that a section with a lock and a
- * camera in it can hold one without the others going quiet.
- */
-private fun interruptionsFor(state: UiState): Map<String, Interruption> {
-    val held = state.interruption ?: return emptyMap()
-    return mapOf(GarageDoorDevice.ID to held)
-}
-
-/**
- * The app's own trouble, as distinct from a device's.
- *
- * An unconfigured install says so first: there is no point reporting that
- * the bridge is unreachable when nobody has said where it is. After that,
- * transport errors show only while there is no status at all - once the
- * bridge answers, the door speaks for itself, and a stale error beside a
- * live reading is the contradiction this avoids.
- */
-@Composable
-private fun noticeFor(state: UiState, config: HomeConfig): String? {
-    if (!config.section.isConfigured) {
-        return stringResource(R.string.settings_not_configured)
-    }
-    if (state.hasContact) {
-        return null
-    }
-    return state.message
 }
 
 /**

@@ -206,7 +206,7 @@ class BridgeClientTest {
 /**
  * The credentials must be read per request, not captured once.
  *
- * DoorViewModel is retained across activity recreation, so a client that
+ * A Control outlives the screen that built it, so a client that
  * copied its token at construction kept presenting whatever was current at
  * first launch. After enrolling, that is a token the bridge has never seen.
  * The symptom was a 401 against a token that worked perfectly from curl,

@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 
 from .api import create_app
+from .external_address import ExternalAddress
 from .auth import TokenAuthenticator
 from .activity import ActivityLog
 from .enrolment import EnrolmentPolicy
@@ -96,6 +97,15 @@ async def run(config: BridgeConfig) -> None:
 
     activity = ActivityLog(_token_store_path(config).with_name("activity.json"))
 
+    # Where this bridge believes it can be reached from outside the house.
+    # The port is set once from the admin page and persists; the IP is
+    # never written by hand - see external_address.py for why only three
+    # moments ever refresh it.
+    external_address = ExternalAddress(
+        _token_store_path(config).with_name("external_address.json")
+    )
+    external_address.start_background_refresh()
+
     app = create_app(
         controller,
         TokenAuthenticator(store),
@@ -103,6 +113,7 @@ async def run(config: BridgeConfig) -> None:
         EnrolmentPolicy(list(config.enrol_networks), phrase),
         phrase,
         activity,
+        external_address,
     )
 
     server = uvicorn.Server(
@@ -145,6 +156,7 @@ async def run(config: BridgeConfig) -> None:
         closer = getattr(device, "aclose", None)
         if closer is not None:
             await closer()
+        await external_address.aclose()
 
 
 def _token_store_path(config: BridgeConfig) -> Path:

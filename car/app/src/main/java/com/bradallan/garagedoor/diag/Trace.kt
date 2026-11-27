@@ -1,4 +1,4 @@
-package com.bradallan.garagedoor.ui
+package com.bradallan.garagedoor.diag
 
 import android.util.Log
 
@@ -28,11 +28,12 @@ import android.util.Log
 class Trace(
     private val toLogcat: () -> Boolean,
     /**
-     * Where the lines are kept so the car can show them. Null in tests
-     * and anywhere there is no file system worth touching; logcat still
-     * gets them.
+     * Where the lines are kept so the car can show them. An interface
+     * rather than the file itself, so this class knows nothing about
+     * Android and a test can read back what was recorded. Null where
+     * nothing needs keeping; logcat still gets them.
      */
-    private val log: TraceLog? = null
+    private val log: TraceSink? = null
 ) {
 
     fun note(message: String) {

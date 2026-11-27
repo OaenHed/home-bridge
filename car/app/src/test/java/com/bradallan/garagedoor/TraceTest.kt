@@ -1,6 +1,6 @@
 package com.bradallan.garagedoor
 
-import com.bradallan.garagedoor.ui.Trace
+import com.bradallan.garagedoor.diag.Trace
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

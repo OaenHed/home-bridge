@@ -1,55 +1,60 @@
 package com.bradallan.garagedoor
 
+import com.bradallan.garagedoor.press.REMARK_MILLIS
 import com.bradallan.garagedoor.ui.CarSurface
 import com.bradallan.garagedoor.ui.PhoneSurface
-import com.bradallan.garagedoor.ui.Toast
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * How long the status line holds what it is saying.
+ * How long a remark stays on screen, and whose decision that is.
  *
- * The surface owns it, because the surface already owns how tall that
- * line is and what size it is set in. It took three wrong homes to get
- * there: a flat constant in the tile that faded every remark after four
- * seconds whatever it was; then inside the bridge's own Interruption,
- * where a value object describing a door reached into how a screen
- * renders; then on the section, which needs a Context and so could never
- * have been tested.
+ * This used to test a CAP. A recovery offer carried its own validity -
+ * two minutes, which is the bridge's business and perfectly correct - and
+ * the tile showed the words for as long as the offer stood, so "Push
+ * again to close" sat there for 117 seconds and read as a screen that
+ * had frozen. The cap was the fix, and it was a bandaid: it left the
+ * contradiction expressible and merely clamped the symptom.
  *
- * The rule underneath: a speaker ASKS, the line GRANTS. They are not the
- * same number. An offer valid for two minutes is the bridge's business
- * and does not entitle the words to sit there for two minutes.
+ * What replaced it is structural. An Appearance carries no duration at
+ * all - "how LONG it is said is the surface's business, not this one's" -
+ * so nothing downstream can ask for 117 seconds any more. There is
+ * nothing left to clamp, which is why these tests now assert ownership
+ * rather than arithmetic.
  */
 class RemarkDurationTest {
 
-    private fun offer(millis: Long) = Toast("garage", "Push again to close", millis)
-
     @Test
-    fun `a greedy remark is capped`() {
-        // 117 seconds is what the recovery offer asked for when it was
-        // tied to the confirm window. It read as a frozen screen.
-        assertEquals(6_000L, CarSurface().remarkMillis(offer(117_000L)))
-        assertEquals(6_000L, PhoneSurface().remarkMillis(offer(117_000L)))
+    fun `the surface decides, and nothing can ask it for longer`() {
+        // The signature IS the assertion: there is no parameter through
+        // which a validity window could arrive. If one is ever added
+        // back, this stops compiling, which is the warning worth having.
+        assertEquals(CarSurface().remarkMillis(), CarSurface().remarkMillis())
     }
 
     @Test
-    fun `a brief remark gets exactly what it asked for`() {
-        val nudge = Toast("garage", "Holding. Wait for it to release", 1_500L)
-        assertEquals(1_500L, CarSurface().remarkMillis(nudge))
+    fun `both surfaces agree until there is a reason not to`() {
+        // Inventing a difference between a phone and a dashboard would
+        // be worse than sharing one. Overridable because the reason is
+        // plausible, not because it exists today.
+        assertEquals(CarSurface().remarkMillis(), PhoneSurface().remarkMillis())
     }
 
     @Test
-    fun `nothing to say gets the default glance`() {
-        assertEquals(4_000L, CarSurface().remarkMillis(null))
-    }
-
-    @Test
-    fun `both surfaces agree until one has a reason not to`() {
-        val asked = offer(2_000L)
-        assertEquals(
-            CarSurface().remarkMillis(asked),
-            PhoneSurface().remarkMillis(asked)
+    fun `a remark is gone well before the offer behind it expires`() {
+        // The whole point. A bridge confirm window is measured in
+        // minutes; the words about it are measured in seconds.
+        assertTrue(
+            "a remark must be a glance, not a residency",
+            CarSurface().remarkMillis() <= REMARK_MILLIS
         )
+    }
+
+    @Test
+    fun `it is long enough to be read`() {
+        // The other half of the trade: a notice that vanishes before it
+        // can be read is the same failure as one that never appeared.
+        assertTrue(CarSurface().remarkMillis() >= 3_000L)
     }
 }

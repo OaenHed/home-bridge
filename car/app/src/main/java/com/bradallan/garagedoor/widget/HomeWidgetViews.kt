@@ -7,9 +7,6 @@ import android.util.SizeF
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import com.bradallan.garagedoor.R
-import com.bradallan.garagedoor.net.BridgeResult
-import com.bradallan.garagedoor.ui.HomeDevice
-import com.bradallan.garagedoor.ui.HomeSection
 
 /**
  * What the widget looks like, decided in exactly one place.
@@ -20,10 +17,16 @@ import com.bradallan.garagedoor.ui.HomeSection
  * Polestar's home-view quadrant holds. The platform picks by the size the
  * host gives it, so nobody has to choose.
  *
- * It renders HomeDevices and interprets none of them: the colour a door
+ * It renders Appearances and interprets none of them: the colour a door
  * shows here is not a second rule that happens to agree with the app's, it
- * is the same rule asked of the same object. This class decides which view
- * each answer lands in and nothing else.
+ * is the very same Appearance, built by the same DoorLook the in-app tile
+ * draws from. This class decides which view each answer lands in and
+ * nothing else.
+ *
+ * What it cannot honour is MOTION. RemoteViews has no animation, so a
+ * breathing or blinking glyph arrives here as a still one - which is why
+ * the routine feeding it draws a caption carrying in words what the app
+ * says with movement. See SinglePress.
  *
  * The live widget and the debug preview both render from here, so the
  * preview cannot drift from what the car will draw.
@@ -37,45 +40,57 @@ class HomeWidgetViews(private val context: Context) {
      * offered, which is the safe direction to fail - a single working
      * control rather than a grid squeezed into two cells.
      */
-    fun render(section: HomeSection, notice: String?, onPress: PendingIntent?): RemoteViews {
-        val compact = renderCompact(section, notice, onPress)
+    fun render(
+        title: String,
+        slots: List<WidgetSlot>,
+        onPress: PendingIntent?
+    ): RemoteViews {
+        val compact = renderCompact(slots, onPress)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             return compact
         }
         return RemoteViews(
             mapOf(
                 SizeF(COMPACT_WIDTH_DP, COMPACT_HEIGHT_DP) to compact,
-                SizeF(GRID_WIDTH_DP, GRID_HEIGHT_DP) to renderGrid(section, notice, onPress)
+                SizeF(GRID_WIDTH_DP, GRID_HEIGHT_DP) to renderGrid(title, slots, onPress)
             )
         )
     }
 
-    /** One device, its own badge and name. What a small host gets. */
-    fun renderCompact(section: HomeSection, notice: String?, onPress: PendingIntent?): RemoteViews {
-        val device = section.devices.firstOrNull()
+    /** One device and its name. What a small host gets. */
+    fun renderCompact(slots: List<WidgetSlot>, onPress: PendingIntent?): RemoteViews {
+        val slot = slots.firstOrNull()
         return RemoteViews(context.packageName, R.layout.widget_garage).apply {
-            setTextViewText(R.id.widget_state, caption(section, notice))
-            if (device == null) {
+            setTextViewText(R.id.widget_state, caption(slot))
+            if (slot == null) {
                 return@apply
             }
-            setTextViewText(R.id.widget_title, device.name)
-            setImageViewResource(R.id.widget_badge, device.badge)
-            setImageViewResource(R.id.widget_press, device.glyph)
-            setInt(R.id.widget_press, "setColorFilter", colour(device.glyphColour()))
-            if (onPress != null && device.canActivate) {
+            setTextViewText(R.id.widget_title, slot.name)
+            // The house badge, the same fixed one the in-app tile draws.
+            setImageViewResource(R.id.widget_badge, R.drawable.ic_house_badge)
+            setImageViewResource(R.id.widget_press, slot.glyph)
+            setInt(R.id.widget_press, "setColorFilter", colour(slot.look.colour))
+            // Unpressable means unpressable here too. A tile cannot
+            // grey itself convincingly, but it can decline to carry
+            // the tap - and a press that silently does nothing is
+            // exactly the thing that gets hammered.
+            if (onPress != null && slot.look.pressable) {
                 setOnClickPendingIntent(R.id.widget_press, onPress)
             }
         }
     }
 
     /** The whole section, nine slots. What the car quadrant gets. */
-    fun renderGrid(section: HomeSection, notice: String?, onPress: PendingIntent?): RemoteViews {
-        val devices = section.devices
+    fun renderGrid(
+        title: String,
+        slots: List<WidgetSlot>,
+        onPress: PendingIntent?
+    ): RemoteViews {
         return RemoteViews(context.packageName, R.layout.widget_home).apply {
-            setTextViewText(R.id.widget_title, section.title)
-            setTextViewText(R.id.widget_state, caption(section, notice))
+            setTextViewText(R.id.widget_title, title)
+            setTextViewText(R.id.widget_state, caption(slots.firstOrNull()))
             SLOT_IDS.forEachIndexed { index, slotId ->
-                paintSlot(this, slotId, devices.getOrNull(index), onPress)
+                paintSlot(this, slotId, slots.getOrNull(index), onPress)
             }
         }
     }
@@ -86,8 +101,8 @@ class HomeWidgetViews(private val context: Context) {
      * it was last looked at, so there is no moment at which hiding it would
      * be right.
      */
-    private fun caption(section: HomeSection, notice: String?): String {
-        return section.statusLine(notice) ?: context.getString(R.string.contacting_bridge)
+    private fun caption(slot: WidgetSlot?): String {
+        return slot?.look?.caption ?: context.getString(R.string.contacting_bridge)
     }
 
     /**
@@ -99,18 +114,18 @@ class HomeWidgetViews(private val context: Context) {
     private fun paintSlot(
         views: RemoteViews,
         slotId: Int,
-        device: HomeDevice?,
+        slot: WidgetSlot?,
         onPress: PendingIntent?
     ) {
-        if (device == null) {
+        if (slot == null) {
             views.setImageViewResource(slotId, 0)
             views.setInt(slotId, "setBackgroundResource", R.drawable.widget_slot_empty)
             return
         }
         views.setInt(slotId, "setBackgroundResource", 0)
-        views.setImageViewResource(slotId, device.glyph)
-        views.setInt(slotId, "setColorFilter", colour(device.glyphColour()))
-        if (onPress != null && device.canActivate) {
+        views.setImageViewResource(slotId, slot.glyph)
+        views.setInt(slotId, "setColorFilter", colour(slot.look.colour))
+        if (onPress != null && slot.look.pressable) {
             views.setOnClickPendingIntent(slotId, onPress)
         }
     }

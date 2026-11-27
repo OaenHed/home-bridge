@@ -58,16 +58,14 @@ interface HomeSurface {
      * same kind of fact, and a phone held in the hand is not a screen
      * looked at sideways while parking.
      *
-     * [toast] asks; this grants. A recovery offer may be valid for two
-     * minutes - that is the bridge's business - and it does not follow
-     * that the words sit there for two minutes. They did, and it read as
-     * a screen that had frozen.
-     *
-     * Faults are not covered: they are conditions rather than remarks,
-     * true until something changes, and they hold the line until they
-     * stop being true. See HomeSection.isFault.
+     * Nothing can ASK for a duration any more, and that is the fix
+     * rather than a simplification: a recovery offer valid for two
+     * minutes once put its words on screen for 117 seconds, which read
+     * as a screen that had frozen. An Appearance now carries no duration
+     * at all - how long it is said is this object's business - so the
+     * contradiction is no longer expressible.
      */
-    fun remarkMillis(toast: Toast?): Long
+    fun remarkMillis(): Long
 }
 
 /**
@@ -84,8 +82,8 @@ abstract class HomeSurfaceBase : HomeSurface {
      * Overridable because the reason is plausible, not because one
      * exists today - inventing a difference would be worse than sharing.
      */
-    override fun remarkMillis(toast: Toast?): Long {
-        return minOf(toast?.millis ?: GLANCE_MILLIS, MAX_REMARK_MILLIS)
+    override fun remarkMillis(): Long {
+        return minOf(GLANCE_MILLIS, MAX_REMARK_MILLIS)
     }
 
 
@@ -135,5 +133,11 @@ class CarSurface : HomeSurfaceBase() {
 /** A device's own caption: long enough to read in passing. */
 private const val GLANCE_MILLIS = 4_000L
 
-/** Nothing said into the status line is allowed to become furniture. */
-private const val MAX_REMARK_MILLIS = 6_000L
+/**
+ * Nothing said into the status line is allowed to become furniture.
+ *
+ * Taken from press.REMARK_MILLIS rather than restated, because a routine
+ * that has just failed stays unpressable for exactly this long. Two
+ * copies and the button comes back before the explanation has gone.
+ */
+private const val MAX_REMARK_MILLIS = com.bradallan.garagedoor.press.REMARK_MILLIS

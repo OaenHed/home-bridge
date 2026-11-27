@@ -1,10 +1,13 @@
 package com.bradallan.garagedoor.config
 
+import com.bradallan.garagedoor.press.Appearance
+import com.bradallan.garagedoor.press.Canvas
+import com.bradallan.garagedoor.press.Inert
+import com.bradallan.garagedoor.press.Press
 import com.bradallan.garagedoor.R
-import com.bradallan.garagedoor.ui.DoorLockDevice
-import com.bradallan.garagedoor.ui.HomeDevice
-import com.bradallan.garagedoor.ui.VehicleState
-import com.bradallan.garagedoor.ui.Press
+// Aliased: the new press.Press is the state object, this is the
+// request value sent with one. The old name goes when the old
+// path does - see garage.Pulse, which already describes it better.
 
 /**
  * The sample lock's configuration.
@@ -21,7 +24,7 @@ import com.bradallan.garagedoor.ui.Press
 class DoorLockConfig(
     store: SettingsStore,
     defaultName: String
-) : DeviceConfig(DoorLockDevice.ID, store, defaultName, DEFAULT_POSITION) {
+) : DeviceConfig(ID, store, defaultName, DEFAULT_POSITION) {
 
     private val locked = ToggleSetting(
         key("locked"),
@@ -61,24 +64,36 @@ class DoorLockConfig(
         store.putFlag(key("locked"), !locked.value)
     }
 
-    override fun device(
-        snapshot: HomeSnapshot,
-        vehicle: VehicleState,
-        onActivate: (Press) -> Unit
-    ): HomeDevice {
-        return DoorLockDevice(
-            name = name,
-            glyph = glyph,
-            locked = locked.value,
-            faulted = faulted.value,
-            requiresParkedSetting = withheldWhileDriving.value,
-            vehicle = vehicle,
-            onToggle = ::toggle,
-            onActivate = onActivate
+    /**
+     * Nothing is wired to this yet, so it draws a lock and refuses to
+     * pretend otherwise. Inert is the correct behaviour for a control
+     * with nothing on the other end - not a placeholder for unfinished.
+     */
+    override fun startup(canvas: Canvas): Press {
+        return Inert(
+            canvas,
+            Appearance(
+                colour = R.color.polestar_icon,
+                caption = null,
+                pressable = false
+            )
         )
     }
 
+
     private companion object {
+        /**
+         * Stable, and NOT to be tidied.
+         *
+         * Every setting this device owns is keyed off "frontdoor" -
+         * its name, whether it is enabled, its slot, its geofence.
+         * Renaming it would not migrate those, it would orphan
+         * them, and the owner's configuration would silently
+         * revert to defaults. It moved here from the deleted
+         * device class unchanged, for exactly that reason.
+         */
+        const val ID = "frontdoor"
+
         /** Second slot. The garage was here first and is in daily use. */
         const val DEFAULT_POSITION = 1
     }

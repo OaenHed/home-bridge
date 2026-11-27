@@ -35,6 +35,8 @@ from .controller import DoorController
 from .activity import ActivityLog
 from .enrolment import EnrolmentPolicy
 from .phrase import AlreadyClaimed, EnrolmentPhrase, PhraseTooShort
+from .addresses import BridgeAddresses
+from .external_address import ExternalAddress
 from .tokens import DeviceToken, TokenStore
 from .doorstate import NextAction
 
@@ -63,8 +65,10 @@ def create_app(
     enrolment: EnrolmentPolicy,
     phrase: EnrolmentPhrase,
     activity: ActivityLog,
+    external_address: ExternalAddress,
 ) -> FastAPI:
     app = FastAPI(title="Garage Door Bridge", docs_url=None, redoc_url=None)
+    addresses = BridgeAddresses(external_address, LOGGER.getChild("addresses"))
 
     async def require_token(
         authorization: str | None = Header(default=None),
@@ -157,7 +161,10 @@ def create_app(
         return {"challengeRequired": enrolment.wants_challenge}
 
     @app.post("/api/devices", dependencies=[Depends(require_local)])
-    async def enrol_device(body: dict | None = Body(default=None)) -> JSONResponse:
+    async def enrol_device(
+        request: Request,
+        body: dict | None = Body(default=None),
+    ) -> JSONResponse:
         label = ""
         owner = ""
         offered = None
@@ -202,9 +209,63 @@ def create_app(
             device="bridge", actor=device.describe(),
             action="enrol", outcome="enrolled",
         )
+        # The addresses go back WITH the token, so a device never has to
+        # be told a remote address by a person - which is the only way one
+        # gets typed wrong. The LAN entry is the address this very request
+        # arrived over, so it is known to work rather than merely believed.
         return JSONResponse(
             status_code=201,
-            content={"id": device.identifier, "label": device.label, "token": token},
+            content={
+                "id": device.identifier,
+                "label": device.label,
+                "token": token,
+                "addresses": await addresses.as_json(_arrived_over(request)),
+            },
+        )
+
+    @app.post("/api/devices/rotate", dependencies=[Depends(require_local)])
+    async def rotate_device(
+        request: Request,
+        device: DeviceToken = Depends(require_token),
+    ) -> JSONResponse:
+        """A fresh credential, and the addresses that go with it.
+
+        Authenticated by the token the device ALREADY holds, and gated on
+        being at home - deliberately NOT on the enrolment phrase. A device
+        holding a live token, on the house network, has already proved it
+        was admitted once; asking for the phrase again would mean carrying
+        it round the house to every device, which is the burden that makes
+        people switch a feature off. Enrolling something NEW still needs
+        the phrase, because nothing has proved anything about it yet.
+
+        This is how a client learns the house has a new public address.
+        The address list is rebuilt from scratch on the way out, so a
+        client that rotates after an ISP change walks away knowing where
+        to find the bridge from away. That is the whole point of coupling
+        the two: the one moment a client is certainly reachable on the LAN
+        is the one moment it can be handed a remote address it can trust.
+        """
+        replacement, token = store.rotate(device)
+        LOGGER.info(
+            "rotated %s -> %s for %s",
+            device.identifier,
+            replacement.identifier,
+            replacement.describe(),
+        )
+        activity.record(
+            device="bridge",
+            actor=replacement.describe(),
+            action="rotate",
+            outcome="rotated",
+        )
+        return JSONResponse(
+            status_code=200,
+            content={
+                "id": replacement.identifier,
+                "label": replacement.label,
+                "token": token,
+                "addresses": await addresses.as_json(_arrived_over(request)),
+            },
         )
 
     @app.get("/api/devices", dependencies=[Depends(require_phrase)])
@@ -324,6 +385,47 @@ def create_app(
         LOGGER.info("enrolment phrase changed")
         return {"changed": True}
 
+    @app.get("/api/admin/external-address", dependencies=[Depends(require_phrase)])
+    async def external_address_status() -> dict:
+        """What this bridge currently believes, for the admin page.
+
+        [ip] may be null or stale - this is DISPLAY, never a lease. A
+        lease answers through refresh() and says nothing at all when the
+        last attempt did not just confirm it.
+        """
+        return {
+            "ip": external_address.ip,
+            "confirmedAt": _as_iso(external_address.confirmed_at),
+            "port": external_address.port,
+        }
+
+    @app.post("/api/admin/external-address", dependencies=[Depends(require_phrase)])
+    async def set_external_port(body: dict = Body(...)) -> dict:
+        """The one thing a person sets here. The IP is never hand-set -
+        it would only ever be wrong the moment the ISP changed it."""
+        try:
+            port = int(body.get("port"))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="port must be a number")
+        if not 1 <= port <= 65535:
+            raise HTTPException(status_code=400, detail="port must be 1-65535")
+        external_address.set_port(port)
+        return {"port": port}
+
+    @app.post(
+        "/api/admin/external-address/refresh",
+        dependencies=[Depends(require_phrase)],
+    )
+    async def refresh_external_address() -> dict:
+        """"Check now". Blocks - the whole point of asking is a confirmed
+        answer, not whatever was already cached."""
+        ip = await external_address.refresh()
+        return {
+            "ip": ip,
+            "confirmedAt": _as_iso(external_address.confirmed_at),
+            "port": external_address.port,
+        }
+
     @app.get("/admin", response_class=HTMLResponse)
     async def admin_page(request: Request) -> HTMLResponse:
         """Always served on the house network, claimed or not.
@@ -340,6 +442,35 @@ def create_app(
         return HTMLResponse(ADMIN_PAGE.read_text(encoding="utf-8"))
 
     return app
+
+
+def _arrived_over(request: Request) -> str:
+    """The base address this request actually came in over.
+
+    Taken from the request rather than from an interface list or the
+    config, because this is the one address we can hand over KNOWING it
+    works - a request reached us through it a moment ago. Enumerating the
+    Pi's own interfaces would offer several addresses, most of them wrong
+    from where the caller is standing.
+
+    The Host header is the caller's own claim, which sounds like a weakness
+    and is not: the value goes straight back to that same caller, so a
+    client lying about it can only mislead itself. Enrolment is already
+    refused to anything off the house network.
+    """
+    return str(request.base_url).rstrip("/")
+
+
+def _as_iso(unix_seconds: float | None) -> str | None:
+    """Matches ActivityLog's own timestamps, so the admin page's one
+    `when()` helper reads either without needing to know which is which."""
+    if unix_seconds is None:
+        return None
+    from datetime import datetime, timezone
+
+    return datetime.fromtimestamp(unix_seconds, tz=timezone.utc).isoformat(
+        timespec="seconds"
+    )
 
 
 ADMIN_PAGE = Path(__file__).resolve().parent / "admin.html"

@@ -26,13 +26,11 @@ class SectionConfig(
     private val titleSetting =
         TextSetting(key("title"), R.string.setting_section_title, store, defaultTitle)
 
-    private val addressSetting = TextSetting(
-        key = key("address"),
-        label = R.string.setting_bridge_address,
-        store = store,
-        fallback = BuildConfig.BRIDGE_BASE_URL,
-        hint = R.string.setting_bridge_address_hint
-    )
+    /**
+     * The LAN and public addresses, kept apart. See BridgeAddresses for
+     * why one comma-joined string could not express the difference.
+     */
+    val addresses = BridgeAddresses(store) { name -> key(name) }
 
     private val tokenSetting = TextSetting(
         key = key("token"),
@@ -47,16 +45,18 @@ class SectionConfig(
     val title: String
         get() = titleSetting.value
 
-    /** Comma-separated; BridgeClient tries them in order. */
-    val baseUrl: String
-        get() = addressSetting.value
+    /**
+     * Every address worth trying, LAN first. BridgeClient reorders by
+     * whatever answered last and never fails over on a refusal.
+     */
+    fun bridgeAddresses(): List<String> = addresses.ordered()
 
     val token: String
         get() = tokenSetting.value
 
     /** Nothing works until there is somewhere to call. */
     val isConfigured: Boolean
-        get() = baseUrl.isNotBlank()
+        get() = addresses.isConfigured
 
     private val ownerSetting = TextSetting(key("owner"), R.string.enrol_owner, store)
 
@@ -121,7 +121,9 @@ class SectionConfig(
         get() = traceSetting.value
 
     override fun settings(): List<Setting> {
-        return listOf(titleSetting, addressSetting, traceSetting)
+        // The public address is deliberately absent: it is the bridge's to
+        // report, not a person's to type. See BridgeAddresses.
+        return listOf(titleSetting, addresses.lanSetting, traceSetting)
     }
 
     private companion object {

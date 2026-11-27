@@ -54,6 +54,7 @@ import com.bradallan.garagedoor.config.HomeConfig
 import com.bradallan.garagedoor.net.DeviceEnrolment
 import com.bradallan.garagedoor.net.EnrolmentResult
 import kotlinx.coroutines.launch
+import com.bradallan.garagedoor.diag.TraceLog
 
 /**
  * Where the owner sets the thing up.
@@ -267,7 +268,7 @@ private fun EnrolButton(config: HomeConfig, onEnrolled: () -> Unit) {
         }
         Spacer(Modifier.width(12.dp))
         Button(
-            enabled = !working && config.section.baseUrl.isNotBlank(),
+            enabled = !working && config.section.isConfigured,
             onClick = {
                 status = null
                 asking = true
@@ -286,7 +287,7 @@ private fun EnrolButton(config: HomeConfig, onEnrolled: () -> Unit) {
                 working = true
                 scope.launch {
                     val label = Build.MODEL.ifBlank { "this device" }
-                    val enrolment = DeviceEnrolment(config.section.baseUrl)
+                    val enrolment = DeviceEnrolment(config.section.addresses.lan)
                     val replacing = config.section.token
                     val outcome = enrolment.enrol(label, phrase, owner, replacing)
                     when (outcome) {
@@ -295,6 +296,12 @@ private fun EnrolButton(config: HomeConfig, onEnrolled: () -> Unit) {
                             // The name is kept so the screen can say who
                             // this install belongs to without asking again.
                             config.section.adoptToken(outcome.token, owner)
+                            // The address the bridge reached us by comes
+                            // over WITH the token, so nobody ever types a
+                            // public address - which is the only way one
+                            // gets typed wrong. Absent means keep what we
+                            // had, not forget it.
+                            config.section.addresses.adopt(outcome.publicAddress)
                             working = false
                             onEnrolled()
                         }

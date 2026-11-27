@@ -83,11 +83,12 @@ class BridgeClient(
      * Read fresh on every request, never captured.
      *
      * These are functions rather than values because this object outlives
-     * the settings it was built from. A DoorViewModel survives activity
-     * recreation, so a client holding a copied token kept presenting the
-     * one that was current when the app first started - which, after
-     * enrolling, is the one that no longer exists. The symptom was a 401
-     * against a token that worked perfectly from curl.
+     * the settings it was built from. A Control is remembered across
+     * recomposition and outlives the screen that made it, so a client
+     * holding a copied token kept presenting the one that was current
+     * when the app first started - which, after enrolling, is the one
+     * that no longer exists. The symptom was a 401 against a token that
+     * worked perfectly from curl.
      */
     private val addresses: () -> List<String>,
     private val token: () -> String,

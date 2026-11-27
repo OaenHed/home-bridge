@@ -141,6 +141,39 @@ class TokenStore:
         self._save()
         return device, token
 
+    def rotate(self, device: DeviceToken) -> tuple[DeviceToken, str]:
+        """Replace one device's credential, keeping WHO it is.
+
+        The same phone, the same car, the same name in the activity log -
+        a new secret. Label and owner carry over because rotation is not
+        re-enrolment: nobody is being asked who they are again, and losing
+        the owner here would quietly turn "Anna's Pixel 7" into "unnamed"
+        in the one log that answers who opened the garage at 3am.
+
+        The old entry is revoked rather than deleted, so a token that was
+        rotated away cannot come back - see adopt() on why a revoked hash
+        must stay revoked - and so the history of what this device has
+        held remains readable.
+
+        One save, not two. A crash between minting and revoking would
+        otherwise leave both credentials live, which is the one outcome
+        rotation exists to prevent.
+        """
+        token = secrets.token_urlsafe(TOKEN_BYTES)
+        replacement = DeviceToken(
+            identifier=secrets.token_hex(8),
+            label=device.label,
+            owner=device.owner,
+            token_hash=hash_token(token),
+            created=_now(),
+        )
+        self._devices[device.identifier] = replace(
+            self._devices[device.identifier], revoked=True
+        )
+        self._devices[replacement.identifier] = replacement
+        self._save()
+        return replacement, token
+
     def adopt(self, label: str, token: str) -> DeviceToken:
         """Take the shared config token into the store, superseding the last.
 

@@ -12,17 +12,15 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.bradallan.garagedoor.R
-import com.bradallan.garagedoor.net.BridgeClient
-import com.bradallan.garagedoor.net.DoorStatus
+import com.bradallan.garagedoor.config.GarageDoorConfig
 import com.bradallan.garagedoor.config.HomeConfig
-import com.bradallan.garagedoor.config.HomeSnapshot
-import com.bradallan.garagedoor.ui.HomeSection
-import com.bradallan.garagedoor.ui.ParkedVehicle
-import com.bradallan.garagedoor.net.BridgeResult as Result
+import com.bradallan.garagedoor.garage.SinglePress
+import com.bradallan.garagedoor.press.Appearance
+import com.bradallan.garagedoor.press.Canvas
 import com.bradallan.garagedoor.widget.HomeWidgetViews
+import com.bradallan.garagedoor.widget.WidgetSlot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import com.bradallan.garagedoor.ui.Press
 
 /**
  * Debug-only: look at the home-view tile without a launcher that hosts widgets.
@@ -33,16 +31,20 @@ import com.bradallan.garagedoor.ui.Press
  * widget RemoteViews in the upper right quadrant, where the Shortcuts widget
  * lives by default.
  *
- * It renders through HomeWidgetViews, the same class the live widget uses, so
- * the preview cannot quietly diverge from what the car will draw. Only the
- * click wiring differs: the widget dispatches a PendingIntent to its
- * provider, while here the button is wired directly, because a preview has
- * no AppWidget host to route through.
+ * It renders through HomeWidgetViews and presses through SinglePress - the
+ * same class and the same routine the live widget uses - so the preview
+ * cannot quietly diverge from what the car will draw. It used to hold its
+ * own copy of the mapping from bridge outcome to wording, which made three
+ * copies in the codebase and no reason for any two to agree.
+ *
+ * Only the click wiring differs: the widget dispatches a PendingIntent to
+ * its provider, while here the button is wired directly, because a preview
+ * has no AppWidget host to route through.
  */
 class WidgetPreviewActivity : ComponentActivity() {
 
     private lateinit var config: HomeConfig
-    private lateinit var client: BridgeClient
+    private var garage: GarageDoorConfig? = null
 
     private lateinit var tile: HomeWidgetViews
     private lateinit var slot: FrameLayout
@@ -52,7 +54,7 @@ class WidgetPreviewActivity : ComponentActivity() {
         setContentView(R.layout.activity_widget_preview)
 
         config = HomeConfig(this)
-        client = BridgeClient(config.section.baseUrl, config.section.token)
+        garage = config.enabledDevices.filterIsInstance<GarageDoorConfig>().firstOrNull()
         tile = HomeWidgetViews(this)
         slot = findViewById(R.id.tile_top_right)
 
@@ -66,13 +68,31 @@ class WidgetPreviewActivity : ComponentActivity() {
         watchDoor()
     }
 
-    /** Keeps the tile live, so the preview shows the door actually travelling. */
+    /**
+     * Keeps the tile live, so the preview shows the door travelling.
+     *
+     * This loop is a DEBUG TOOL and is the one place a repeated read is
+     * wanted: the point of the preview is to watch the tile change
+     * without a widget host to refresh it. Nothing in the shipped app
+     * polls the door, and this file is not in the shipped app.
+     */
     private fun watchDoor() {
+        val device = garage ?: return
         lifecycleScope.launch {
             while (true) {
-                draw(grid(client.readDoor()))
+                val canvas = Collecting()
+                val look = device.singlePress(canvas).glance()
+                draw(grid(device, look))
                 delay(POLL_MILLIS)
             }
+        }
+    }
+
+    /** The same one-frame canvas the live widget collects into. */
+    private class Collecting : Canvas {
+        var last: Appearance? = null
+        override fun show(look: Appearance) {
+            last = look
         }
     }
 
@@ -89,11 +109,15 @@ class WidgetPreviewActivity : ComponentActivity() {
         // A real host routes the button through a PendingIntent. There is no
         // host here, so wire it straight to the bridge.
         rendered.findViewById<View>(R.id.widget_slot_0)?.setOnClickListener {
+            val device = garage ?: return@setOnClickListener
             lifecycleScope.launch {
-                // The same Press the real tile sends - intent plus both
-                // pauses - so the preview cannot flatter the widget by
-                // asking for something gentler than the car does.
-                draw(grid(client.press(Press(DoorStatus.ACTION_OPEN, 3.0, 2.0))))
+                // The real routine, not a hand-built imitation of it.
+                // The preview cannot flatter the widget by asking for
+                // something gentler than the car does, because it is
+                // no longer able to ask for anything of its own.
+                val canvas = Collecting()
+                device.singlePress(canvas).interrupt()
+                canvas.last?.let { draw(grid(device, it)) }
             }
         }
     }
@@ -103,24 +127,15 @@ class WidgetPreviewActivity : ComponentActivity() {
      * asked for explicitly rather than left to RemoteViews to choose, since
      * there is no widget host to measure anything.
      */
-    private fun grid(result: Result): android.widget.RemoteViews {
-        val status = when (result) {
-            is Result.Ok -> result.status
-            is Result.Refused -> result.status
-            is Result.Interrupted -> result.status
-            is Result.Held -> result.status
-            is Result.Unreachable -> null
-        }
-        val notice = when (result) {
-            is Result.Unreachable -> result.message
-            is Result.Refused -> if (result.status == null) result.reason else null
-            is Result.Ok -> null
-            is Result.Interrupted ->
-                result.interruption.message + ". " + result.interruption.recoveryLabel
-            is Result.Held -> result.interruption?.message ?: "Held"
-        }
-        val section = HomeSection(config, HomeSnapshot(status), ParkedVehicle()) { _, _ -> }
-        return tile.renderGrid(section, notice, onPress = null)
+    private fun grid(
+        device: GarageDoorConfig,
+        look: Appearance
+    ): android.widget.RemoteViews {
+        return tile.renderGrid(
+            title = config.section.title,
+            slots = listOf(WidgetSlot(device.name, device.glyph, look)),
+            onPress = null
+        )
     }
 
     private fun fillPlaceholder(container: FrameLayout, caption: String, badgeHex: String) {

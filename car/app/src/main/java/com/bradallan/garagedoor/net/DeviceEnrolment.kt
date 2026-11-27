@@ -12,8 +12,21 @@ import java.io.IOException
 
 /** What came back from asking the bridge for a token of our own. */
 sealed interface EnrolmentResult {
-    /** The token. Written straight to settings; never shown to anybody. */
-    data class Enrolled(val token: String, val label: String) : EnrolmentResult
+    /**
+     * The token, and the addresses the bridge knows itself by.
+     *
+     * [publicAddress] is the bridge's own answer to "where can I be
+     * reached from away", confirmed at the moment it replied. Null when it
+     * has no remote route to offer - no port forward configured, or it
+     * could not confirm its address just then - which is an ordinary
+     * state, not a failure. Only the bridge ever supplies this; nothing in
+     * the app invents or edits one.
+     */
+    data class Enrolled(
+        val token: String,
+        val label: String,
+        val publicAddress: String? = null
+    ) : EnrolmentResult
 
     /** The bridge understood and said no - almost always "not on the LAN". */
     data class Refused(val reason: String) : EnrolmentResult
@@ -105,7 +118,14 @@ class DeviceEnrolment(
     private fun parse(payload: String, label: String): EnrolmentResult {
         return try {
             val minted = json.decodeFromString<MintedToken>(payload)
-            EnrolmentResult.Enrolled(minted.token, minted.label.ifBlank { label })
+            EnrolmentResult.Enrolled(
+                token = minted.token,
+                label = minted.label.ifBlank { label },
+                // Absent on an older bridge, and absent whenever this one
+                // had no confirmed route to give. Both mean "nothing new
+                // to store", not "forget what you had".
+                publicAddress = minted.addresses?.external?.takeIf { it.isNotBlank() }
+            )
         } catch (error: Exception) {
             Log.w(TAG, "unreadable enrolment reply", error)
             EnrolmentResult.Refused("Bridge sent a reply we could not read")
@@ -121,5 +141,18 @@ class DeviceEnrolment(
 private data class MintedToken(
     val id: String = "",
     val label: String = "",
-    val token: String
+    val token: String,
+    val addresses: BridgeKnownAddresses? = null
+)
+
+/**
+ * What the bridge reports about itself. `lan` is deliberately ignored: it
+ * is the address our own request just arrived over, so it can only ever
+ * repeat what we already had, and adopting it would let a hairpinned
+ * enrolment overwrite a good LAN address. See BridgeAddresses.adopt.
+ */
+@kotlinx.serialization.Serializable
+private data class BridgeKnownAddresses(
+    val lan: String = "",
+    val external: String = ""
 )

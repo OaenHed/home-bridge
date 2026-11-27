@@ -11,6 +11,7 @@ from garagebridge.activity import ActivityLog
 from garagebridge.phrase import EnrolmentPhrase
 from garagebridge.tokens import TokenStore
 from garagebridge.controller import DoorController
+from garagebridge.external_address import ExternalAddress
 from garagebridge.simulated import SimulatedDoorDevice
 
 TOKEN = "a-token-long-enough-to-be-real"
@@ -41,6 +42,7 @@ def client(controller: DoorController, tmp_path) -> httpx.AsyncClient:
         controller, TokenAuthenticator(store), store,
         EnrolmentPolicy(phrase=phrase), phrase,
         ActivityLog(tmp_path / "activity.json"),
+        ExternalAddress(tmp_path / "external_address.json"),
     )
     return httpx.AsyncClient(
         # A house-network address. Without one the ASGI transport presents

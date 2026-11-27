@@ -22,6 +22,7 @@
     <string name="settings_section_heading">General</string>
     <string name="setting_section_title">Name</string>
     <string name="setting_bridge_address">Bridge address</string>
+    <string name="setting_bridge_public_address">Bridge address from away</string>
     <string name="setting_bridge_address_hint">http://host:8420 - several, comma separated, tried in order</string>
     <string name="setting_bridge_token">Access token</string>
     <string name="setting_bridge_token_hint">Stored on this device only. Never shipped in the app.</string>
