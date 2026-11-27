@@ -84,6 +84,22 @@ interface Press {
     suspend fun refresh(): Press = this
 
     /**
+     * Who answers for this control while [interrupt] is running.
+     *
+     * Without this, a routine is unreachable for as long as it runs:
+     * the handler only learns of a successor when interrupt RETURNS, so
+     * a press landing during a twelve-second traverse would be answered
+     * by the state the previous press started from - which is not
+     * interruptible at all, whatever the method is called.
+     *
+     * Default [this], which is right for anything that does its work
+     * and answers for itself. A state whose job is to START something
+     * else returns that something, so the press after it reaches the
+     * thing actually doing the work.
+     */
+    fun inCharge(): Press = this
+
+    /**
      * What to call this in a trace. Its own business, deliberately.
      *
      * The alternative is a ladder of type checks somewhere else deciding

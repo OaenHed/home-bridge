@@ -74,7 +74,15 @@ class PulsingTest {
     ) = DoorStatus(
         position = position, moving = moving, nextAction = nextAction,
         direction = "up", online = true, sensorClosed = position == "closed",
-        label = position.replaceFirstChar { it.uppercase() },
+        // The BRIDGE's wording. The client only ever displays what it
+        // is told, so a fake that invents labels makes every caption
+        // assertion a test of fiction.
+        label = when (position) {
+            "stopped" -> "Stopped partway"
+            "opening" -> "Opening..."
+            "closing" -> "Closing..."
+            else -> position.replaceFirstChar { it.uppercase() }
+        },
         actionLabel = nextAction, canPress = true, closeFailed = false,
         secondsInPosition = 0.0, travelSeconds = travel
     )
@@ -94,14 +102,28 @@ class PulsingTest {
         val run = launch { pulsing(opener, Pulses(true).next(door("closed", false, "open")), canvas).interrupt() }
         runCurrent()
 
-        // Working, then greyed for the two seconds it asked the
-        // controller to lock the door for.
-        assertEquals(R.color.polestar_disabled, canvas.shown.last().colour)
-        assertFalse("and unpressable while it is", canvas.shown.last().pressable)
+        // EVERY frame of the guard is grey, including the first one.
+        //
+        // It used to paint the hopeful orange while the request was in
+        // flight and grey half a second later, which read as the
+        // control breaking immediately after being pressed. This client
+        // is what asked for the guard, so it knows before it sends -
+        // there is no moment at which orange is the honest answer.
+        assertTrue(
+            "no frame before the guard ends may suggest it is pressable: " +
+                canvas.shown.map { it.describe() },
+            canvas.shown.all { it.colour == R.color.polestar_disabled && !it.pressable }
+        )
 
         advanceTimeBy(2_100)
         runCurrent()
         assertEquals("then it shows the door travelling", Motion.BREATHING, canvas.shown.last().motion)
+        assertEquals(
+            "and in the colour of a door that is opening",
+            R.color.polestar_accent,
+            canvas.shown.last().colour
+        )
+        assertTrue("which can be pressed, to stop it", canvas.shown.last().pressable)
 
         advanceTimeBy(14_000)
         runCurrent()
@@ -110,6 +132,40 @@ class PulsingTest {
         assertEquals("one read, at the end, never a loop", 1, opener.looks)
         assertEquals("Open", canvas.shown.last().caption)
         assertEquals(Motion.STEADY, canvas.shown.last().motion)
+    }
+
+    @Test
+    fun `the guard says what the door is doing`() = runTest {
+        // Grey with nothing beside it is indistinguishable from broken,
+        // and it sat like that for two and a half seconds: the guard had
+        // no way to say "Opening...". That silence was the bill for
+        // DoorLook enumerating named situations - the combination
+        // "opening, but not pressable" had no name, so a captionless
+        // ninth one was invented for it.
+        //
+        // The words are the DOOR'S, never ours. Generating "Opening..."
+        // client-side would be a second author for a string the bridge
+        // already owns.
+        val canvas = Recorder()
+        val opener = Opener(
+            onPulse = Reply.Ok(Pulsed.Moved(door("opening", true, "stop"))),
+            onLook = Reply.Ok(door("open", false, "close"))
+        )
+
+        val run = launch {
+            pulsing(opener, Pulses(true).next(door("closed", false, "open")), canvas)
+                .interrupt()
+        }
+        runCurrent()
+
+        val guard = canvas.shown.last()
+        assertEquals("the door's own label, not ours", "Opening...", guard.caption)
+        assertEquals("and still refusing", R.color.polestar_disabled, guard.colour)
+        assertFalse(guard.pressable)
+
+        advanceTimeBy(16_200)
+        runCurrent()
+        run.join()
     }
 
     @Test

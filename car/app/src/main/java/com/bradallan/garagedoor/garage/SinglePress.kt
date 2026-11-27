@@ -58,28 +58,28 @@ class SinglePress(
             // Pressable, deliberately. Pressing IS the retry here -
             // nothing polls, and a tile left dead would be a garage that
             // could not be reopened without going to find a phone.
-            is Reply.Refused -> look.outOfTouch(reply.reason)
-            is Reply.Unreachable -> look.outOfTouch(reply.reason)
+            is Reply.Refused -> look.unavailable(reply.reason, pressable = true)
+            is Reply.Unreachable -> look.unavailable(reply.reason, pressable = true)
         }
     }
 
     private fun frameOf(said: Pulsed): Appearance {
         return when (said) {
-            is Pulsed.Moved -> look.resting(said.door)
+            is Pulsed.Moved -> look.showing(said.door)
 
             // The offer, not the flash. Pulsing shows the correction and
             // THEN what a second press would do; with one frame the
             // offer is the one that carries both - it names the door's
             // real state and the way forward in a line somebody can
             // read without having been watching.
-            is Pulsed.Interrupted -> look.offering(said.door, said.offer)
+            is Pulsed.Interrupted -> look.showing(said.door, caption = said.offer)
 
             // Greyed with the reason, which may be the first this tile
             // has heard of it: the pause belongs to the door, so the
             // press that opened it can have come from another phone
             // entirely. A tile that just said "wait" would be a button
             // that stopped working for no visible cause.
-            is Pulsed.Held -> look.held(heldNotice(said))
+            is Pulsed.Held -> look.unavailable(heldNotice(said))
         }
     }
 
@@ -91,7 +91,7 @@ class SinglePress(
     }
 
     /** What a surface shows before anything has been asked. */
-    fun pending(): Appearance = look.working(pulse.intent)
+    fun pending(): Appearance = look.asking(pulse.intent)
 
     /**
      * A look with no press, for a refresh rather than a tap.
@@ -102,9 +102,9 @@ class SinglePress(
      */
     suspend fun glance(): Appearance {
         val seen = when (val reply = opener.look()) {
-            is Reply.Ok -> look.resting(reply.value)
-            is Reply.Refused -> look.outOfTouch(reply.reason)
-            is Reply.Unreachable -> look.outOfTouch(reply.reason)
+            is Reply.Ok -> look.showing(reply.value)
+            is Reply.Refused -> look.unavailable(reply.reason, pressable = true)
+            is Reply.Unreachable -> look.unavailable(reply.reason, pressable = true)
         }
         canvas.show(seen)
         return seen

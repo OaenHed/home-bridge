@@ -14,37 +14,100 @@ import com.bradallan.garagedoor.press.Motion
  * simply says two things at once and both look plausible. A tile once
  * read "Closed" above a button marked "Stop" for exactly that reason.
  *
+ * **Four shapes, not a list of named situations.** This was eight named
+ * combinations of the same four properties, and it was growing: a press
+ * needed "opening, but not pressable", that combination had no name, so
+ * a ninth was added - and it came with no caption, which is how the tile
+ * ended up grey and silent for two and a half seconds. The combinations
+ * are not the vocabulary. Caption and pressability are PARAMETERS, so a
+ * new situation is a different argument rather than a new method.
+ *
+ * The four:
+ *
+ *     showing      what the door is, in its own colours
+ *     unavailable  deliberately not actionable, and it says why
+ *     asking       sent, not yet answered
+ *     alarm        the door was not what the press assumed
+ *
  * Nothing here knows about pressing, waiting or controllers. It turns a
  * door into an appearance and stops.
  */
 class DoorLook {
 
     /**
-     * At rest, or travelling, as the door itself reports.
+     * The door as itself: its colour, its own words, its own motion.
      *
-     * Travel breathes rather than blinks: most of what a door does is a
-     * perfectly ordinary wait, and if waiting looked like being stopped
+     * [caption] overrides what the door calls itself, for the one case
+     * where there is something better to say - "Push again to close"
+     * tells somebody what a second press would do, which the door's own
+     * label cannot. The colour and the motion still come from the door,
+     * so the words can differ from the state without contradicting it.
+     *
+     * [pressable] is separate from everything else on purpose. "Opening
+     * and you may stop it" and "opening and you may not" are the same
+     * door and must look like the same door in every respect but that
+     * one - and that one is not a colour, it is whether the control
+     * answers. Travel breathes rather than blinks: most of what a door
+     * does is an ordinary wait, and if waiting looked like being stopped
      * the signal that matters would stop meaning anything.
      */
-    fun resting(door: DoorStatus): Appearance {
+    fun showing(
+        door: DoorStatus,
+        caption: String? = door.label,
+        pressable: Boolean = door.canPress
+    ): Appearance {
         return Appearance(
             colour = colourOf(door),
             motion = if (door.moving) Motion.BREATHING else Motion.STEADY,
-            caption = door.label,
-            pressable = door.canPress
+            caption = caption,
+            pressable = pressable
         )
     }
 
     /**
-     * A press is in flight, previewing what it is asking for.
+     * Deliberately not actionable, and saying so.
+     *
+     * Greyed, not merely ignoring you. Never let somebody do a thing
+     * they are not allowed to do: a control that swallows a press reads
+     * as broken, and the cure for a broken button is pressing harder.
+     * That applies to all three reasons a door declines - our own guard
+     * while it lifts off the floor, a pause the controller is enforcing,
+     * and a controller we cannot reach - which is why they are one shape
+     * and not three.
+     *
+     * [caption] is what makes grey legible. Grey with nothing beside it
+     * is indistinguishable from broken, and it sat like that for two and
+     * a half seconds because the guard had no way to say "Opening...".
+     * Pass the door's own words wherever they exist.
+     *
+     * [pressable] is true in exactly one case: out of touch. Pressing IS
+     * the retry there - nothing polls - so a control left dead would be
+     * a garage that could not be reopened from the car.
+     */
+    fun unavailable(caption: String?, pressable: Boolean = false): Appearance {
+        return Appearance(
+            colour = R.color.polestar_disabled,
+            motion = Motion.STEADY,
+            caption = caption,
+            pressable = pressable
+        )
+    }
+
+    /**
+     * Sent, and not yet answered.
      *
      * Deliberately the colour of what the press WANTS, not a prediction
-     * that it will get it. Ask a shut door to open and it pulses orange
-     * because orange is what an open door looks like here; if the door
-     * turns out to be open already, the yellow warning a moment later is
+     * that it will get it. Ask a shut door to open and it breathes
+     * orange because orange is what an open door looks like here; if the
+     * door turns out to be open already, the yellow a moment later is
      * the contrast doing its job.
+     *
+     * No caption, and that is not an oversight: the words belong to the
+     * bridge, and until it answers there are none. Inventing "Opening..."
+     * here would be a second author for a string the controller already
+     * owns, and the two would drift. It lasts one round trip.
      */
-    fun working(intent: String?): Appearance {
+    fun asking(intent: String?): Appearance {
         return Appearance(
             colour = intentColour(intent),
             motion = Motion.BREATHING,
@@ -60,55 +123,12 @@ class DoorLook {
      * away - they pressed out of habit and are reaching for the door
      * handle - so it is the loudest thing a tile can do.
      */
-    fun interrupted(because: String): Appearance {
+    fun alarm(because: String): Appearance {
         return Appearance(
             colour = R.color.polestar_warning,
             motion = Motion.BLINKING,
             caption = because,
             pressable = false
-        )
-    }
-
-    /** What a second press would really do, offered once the flash ends. */
-    fun offering(door: DoorStatus, offer: String): Appearance {
-        return Appearance(
-            colour = colourOf(door),
-            motion = Motion.STEADY,
-            caption = offer,
-            pressable = true
-        )
-    }
-
-    /**
-     * Deliberately out of use for a moment.
-     *
-     * Greyed, not merely ignoring you. Never let somebody do a thing
-     * they are not allowed to do: a control that swallows a press reads
-     * as broken, and the cure for a broken button is pressing harder.
-     */
-    fun held(because: String?): Appearance {
-        return Appearance(
-            colour = R.color.polestar_disabled,
-            motion = Motion.STEADY,
-            caption = because,
-            pressable = false
-        )
-    }
-
-    /**
-     * Out of touch.
-     *
-     * Dimmed rather than red: red is a device reporting a problem with
-     * itself, and a controller we cannot reach is telling us nothing at
-     * all. It must also stop drawing whatever we last believed - a door
-     * rendered shut because the link died is the worst lie available.
-     */
-    fun outOfTouch(reason: String, pressable: Boolean = true): Appearance {
-        return Appearance(
-            colour = R.color.polestar_disabled,
-            motion = Motion.STEADY,
-            caption = reason,
-            pressable = pressable
         )
     }
 

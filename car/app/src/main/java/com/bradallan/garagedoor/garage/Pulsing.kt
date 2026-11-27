@@ -7,7 +7,8 @@ import com.bradallan.garagedoor.press.Canvas
 import com.bradallan.garagedoor.press.Press
 import com.bradallan.garagedoor.press.REMARK_MILLIS
 import com.bradallan.garagedoor.press.Reply
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One press of a garage door button, start to finish.
@@ -43,8 +44,62 @@ class Pulsing(
     private val flashMillis: Long
 ) : Press {
 
+    /**
+     * Whether this press carries the guard off the floor.
+     *
+     * Read once, because the first frame and the pause after the pulse
+     * are two halves of one window and must not be able to disagree
+     * about whether it exists.
+     */
+    private val guarded: Boolean = pulse.openGuardSeconds > 0.0
+
+    /**
+     * Whether this routine is mid-flight, and the way to cut its waits
+     * short. Its OWN activity, known only to it - which is the only
+     * kind of state a Press is allowed to keep.
+     */
+    @Volatile
+    private var running: Boolean = false
+    private val abandoned = CompletableDeferred<Unit>()
+
+    /** The last thing the controller actually told us. */
+    @Volatile
+    private var believed: DoorStatus? = null
+
+    /**
+     * Wait, unless this routine is interrupted first.
+     *
+     * Returns false when a press cut it short, and every wait in here
+     * goes through it - a routine that kept sleeping through its own
+     * interruption would finish by drawing a door that has since been
+     * told to do something else.
+     */
+    private suspend fun pause(millis: Long): Boolean {
+        return withTimeoutOrNull(millis) { abandoned.await() } == null
+    }
+
     override suspend fun interrupt(): Press {
-        canvas.show(look.working(pulse.intent))
+        if (running) {
+            // A press arrived while this routine was working. THIS
+            // object decides what that means, and for a door it means
+            // what the wall button means: act again, on what we now
+            // believe rather than on what the last press assumed.
+            //
+            // Our own waits are cut short first so the abandoned run
+            // cannot wake up later and draw over its successor.
+            abandoned.complete(Unit)
+            return Pulsing(
+                canvas, opener, look, pulses, pulses.next(believed), flashMillis
+            ).interrupt()
+        }
+        running = true
+        // Grey from the FIRST frame when a guard is coming, not after
+        // the reply lands. This client is the thing that asked for the
+        // guard, so it knows before it sends - and painting the hopeful
+        // orange first, then greying half a second later, was the app
+        // contradicting itself in front of the owner. It read as the
+        // control having broken immediately after being pressed.
+        canvas.show(if (guarded) look.unavailable(null) else look.asking(pulse.intent))
 
         return when (val reply = opener.pulse(pulse)) {
             is Reply.Ok -> said(reply.value)
@@ -52,6 +107,9 @@ class Pulsing(
             is Reply.Unreachable -> failed(reply.reason)
         }
     }
+
+    /** Hand the screen over without drawing: our successor owns it. */
+    private fun handedOver(): Press = this
 
     private suspend fun said(said: Pulsed): Press {
         return when (said) {
@@ -61,18 +119,24 @@ class Pulsing(
                 // Flash first, then offer the way forward. The pause is
                 // the feature: long enough that a second press cannot be
                 // part of the same reflex as the first.
-                canvas.show(look.interrupted(said.because))
-                delay(flashMillis)
-                rest(look.offering(said.door, said.offer), said.door)
+                believed = said.door
+                canvas.show(look.alarm(said.because))
+                if (!pause(flashMillis)) {
+                    return handedOver()
+                }
+                rest(look.showing(said.door, caption = said.offer), said.door)
             }
 
             is Pulsed.Held -> {
                 // Somebody's pause, possibly not ours. Grey for what the
                 // controller says is left rather than our own figure -
                 // we may be learning of it for the first time.
-                canvas.show(look.held(said.because))
-                delay((said.secondsLeft * MILLIS_PER_SECOND).toLong())
-                rest(look.resting(said.door), said.door)
+                believed = said.door
+                canvas.show(look.unavailable(said.because))
+                if (!pause((said.secondsLeft * MILLIS_PER_SECOND).toLong())) {
+                    return handedOver()
+                }
+                rest(look.showing(said.door), said.door)
             }
         }
     }
@@ -86,24 +150,39 @@ class Pulsing(
      * wrong there costs two seconds of a greyed tile and nothing else.
      */
     private suspend fun travelled(door: DoorStatus): Press {
-        if (pulse.openGuardSeconds > 0.0) {
-            canvas.show(look.held(null))
-            delay((pulse.openGuardSeconds * MILLIS_PER_SECOND).toLong())
+        believed = door
+        if (guarded) {
+            // Already grey since the press - this redraw is a no-op the
+            // canvas drops. Stated anyway so this routine does not
+            // depend on what some earlier line happened to leave on
+            // screen.
+            // The door's OWN words, so grey is legible rather than
+            // looking like a control that died on being pressed. It is
+            // the one thing the silent guard could not say.
+            canvas.show(look.unavailable(door.label))
+            if (!pause((pulse.openGuardSeconds * MILLIS_PER_SECOND).toLong())) {
+                return handedOver()
+            }
         }
 
         if (!door.moving) {
-            return rest(look.resting(door), door)
+            return rest(look.showing(door), door)
         }
 
-        canvas.show(look.resting(door))
-        delay((door.travelSeconds * MILLIS_PER_SECOND).toLong() + SETTLE_MARGIN_MILLIS)
+        canvas.show(look.showing(door))
+        if (!pause((door.travelSeconds * MILLIS_PER_SECOND).toLong() + SETTLE_MARGIN_MILLIS)) {
+            return handedOver()
+        }
 
         // A close that did not complete is indistinguishable from one
         // that did until somebody looks, and a tile cheerfully reading
         // "Closed" over a door still standing open is the worst thing
         // this screen can do. So it looks, rather than assuming.
         return when (val seen = opener.look()) {
-            is Reply.Ok -> rest(look.resting(seen.value), seen.value)
+            is Reply.Ok -> {
+                believed = seen.value
+                rest(look.showing(seen.value), seen.value)
+            }
             is Reply.Refused -> failed(seen.reason)
             is Reply.Unreachable -> failed(seen.reason)
         }
@@ -124,14 +203,20 @@ class Pulsing(
      * that could not be reopened from the car.
      */
     private suspend fun failed(reason: String): Press {
-        canvas.show(look.outOfTouch(reason, pressable = false))
-        delay(REMARK_MILLIS)
+        canvas.show(look.unavailable(reason, pressable = false))
+        if (!pause(REMARK_MILLIS)) {
+            return handedOver()
+        }
         // ALWAYS re-readable, whatever the device's usual policy is.
         // This is the state the refresh mechanism exists for: one
         // dropped packet used to leave "Can't reach the garage" on
         // screen for as long as the app was left open, over a bridge
         // that had been answering for an hour.
-        return resting(look.outOfTouch(reason), believed = null, rereads = true)
+        return resting(
+            look.unavailable(reason, pressable = true),
+            believed = null,
+            rereads = true
+        )
     }
 
     /**

@@ -58,6 +58,16 @@ class AtRest(
     }
 
     /**
+     * The routine, which takes over the moment it begins.
+     *
+     * Built here rather than in [interrupt] so the handler can publish
+     * it BEFORE the work starts. The same instance then does the work -
+     * publishing one object and running another would be worse than
+     * publishing nothing.
+     */
+    override fun inCharge(): Press = next()
+
+    /**
      * Re-check, if this control was given a way to.
      *
      * Note which factory is used. [next] is the press and is not

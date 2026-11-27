@@ -47,14 +47,14 @@ class Looking(
                 is Reply.Unreachable -> seen.reason
                 else -> ""
             }
-            canvas.show(look.outOfTouch(reason, pressable = false))
+            canvas.show(look.unavailable(reason, pressable = false))
             delay(REMARK_MILLIS)
         }
 
         val settled = when (seen) {
-            is Reply.Ok -> look.resting(seen.value)
-            is Reply.Refused -> look.outOfTouch(seen.reason)
-            is Reply.Unreachable -> look.outOfTouch(seen.reason)
+            is Reply.Ok -> look.showing(seen.value)
+            is Reply.Refused -> look.unavailable(seen.reason, pressable = true)
+            is Reply.Unreachable -> look.unavailable(seen.reason, pressable = true)
         }
         canvas.show(settled)
         return AtRest(

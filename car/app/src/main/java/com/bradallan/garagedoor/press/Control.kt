@@ -82,15 +82,20 @@ class Control(
     suspend fun press() {
         val answering = current
         trace?.note("$name pressed, ${answering.describe()} answering")
+        // Published BEFORE the work starts, so a press arriving during
+        // it reaches the routine rather than the state that launched it.
+        // That is what makes interrupt() live up to its name.
+        val routine = answering.inCharge()
+        current = routine
         pressing = true
         try {
-            current = answering.interrupt()
+            current = routine.interrupt()
         } finally {
             // In a finally because a cancelled routine must not leave
             // the control permanently unrefreshable.
             pressing = false
         }
-        trace?.change("$name press", answering.describe(), current.describe())
+        trace?.change("$name press", routine.describe(), current.describe())
     }
 
     /**
