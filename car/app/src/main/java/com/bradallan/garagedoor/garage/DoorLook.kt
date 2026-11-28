@@ -133,6 +133,24 @@ class DoorLook {
     }
 
     /**
+     * A press that failed outright.
+     *
+     * Red because the press definitively did not happen, and that is
+     * worth the loudest thing available. It does NOT stay red: red is a
+     * claim about the door, and after a failed press we still know
+     * nothing about the door - so this is announced, and then the
+     * control settles to grey.
+     */
+    fun trouble(reason: String): Appearance {
+        return Appearance(
+            colour = R.color.polestar_fault,
+            motion = Motion.STEADY,
+            caption = reason,
+            pressable = false
+        )
+    }
+
+    /**
      * A door nobody has asked about, drawn as the assumption says.
      *
      * Looking closed rather than looking broken: an unread door is not a
@@ -150,8 +168,18 @@ class DoorLook {
     }
 
     private fun colourOf(door: DoorStatus): Int {
-        if (!door.online || door.closeFailed) {
+        if (door.closeFailed) {
+            // RED is for a fault the door is REPORTING about itself. A
+            // close that was asked for and did not happen is exactly
+            // that: something is wrong with the door, and it knows.
             return R.color.polestar_fault
+        }
+        if (!door.online) {
+            // GREY, not red. Being unable to reach something is not a
+            // fault it reported - it is us knowing nothing. Red here
+            // would claim knowledge we do not have, and would collide
+            // with the genuine fault above.
+            return R.color.polestar_disabled
         }
         if (door.position == DoorStatus.POSITION_STOPPED) {
             // Not a fault - the opener did as it was told. But the door

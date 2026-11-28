@@ -66,10 +66,18 @@ class Pulses(
      * press held. So a door the app knows is open CLOSES ON ONE PRESS.
      */
     private fun intent(door: DoorStatus?): String? {
-        val offering = door?.nextAction
-        if (offering != null) {
-            return offering
+        if (door != null) {
+            // A real reading. ACTION_UNKNOWN is the bridge declining to
+            // promise a direction - a stop with no known history, or a
+            // close that did not complete - and that is not a premise to
+            // declare, whatever this client's startup assumption says:
+            // assumeClosed is the guess for NOTHING read yet, not a
+            // reason to override what was just read. null here is what
+            // tells Pulsing to read rather than act.
+            return door.nextAction.takeIf { it != DoorStatus.ACTION_UNKNOWN }
         }
+        // Nothing has been read at all. The assumption is what a cold
+        // start believes, and it is the only guess available.
         return if (assumeClosed) DoorStatus.ACTION_OPEN else null
     }
 

@@ -4,7 +4,6 @@ import com.bradallan.garagedoor.press.AtRest
 import kotlinx.coroutines.delay
 import com.bradallan.garagedoor.press.Canvas
 import com.bradallan.garagedoor.press.Press
-import com.bradallan.garagedoor.press.REMARK_MILLIS
 import com.bradallan.garagedoor.press.Reply
 
 /**
@@ -40,7 +39,14 @@ class Looking(
 
         // A failed read holds the control for as long as its reason is
         // on screen, for the same reason a failed press does: a grey
-        // button that can be hammered gets hammered.
+        // button that can be hammered gets hammered. The SAME beat as
+        // every other hold-then-release - flashMillis, doubling here as
+        // the attention duration rather than a separate constant, so
+        // this cannot quietly drift from Pulsing's own failure hold.
+        //
+        // No flash: nothing was shown before this ran, so there is
+        // nothing for the owner to have anticipated wrongly. Announcing
+        // is for contradicting a belief; a cold start has none yet.
         if (seen !is Reply.Ok) {
             val reason = when (seen) {
                 is Reply.Refused -> seen.reason
@@ -48,7 +54,7 @@ class Looking(
                 else -> ""
             }
             canvas.show(look.unavailable(reason, pressable = false))
-            delay(REMARK_MILLIS)
+            delay(flashMillis)
         }
 
         val settled = when (seen) {

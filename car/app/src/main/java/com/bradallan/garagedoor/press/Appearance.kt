@@ -50,6 +50,27 @@ class Appearance(
      * back to the colour it started as" is still answerable, which is the
      * question that actually gets asked.
      */
+    /**
+     * The same look, blinking, for one beat before it settles.
+     *
+     * Flashing means UNEXPECTED - not wrong, and not bad. It fires
+     * whenever somebody is told something they were not in a position to
+     * anticipate: another phone opened a pause, a close did not complete,
+     * a press failed, a control that knew nothing discovered a state. The
+     * COLOUR says what it is; the blinking says this is news.
+     *
+     * Built whole like any other Appearance - this returns a new one
+     * rather than altering this one, so nothing can be caught half-told.
+     */
+    fun announced(): Appearance {
+        return Appearance(
+            colour = colour,
+            motion = Motion.BLINKING,
+            caption = caption,
+            pressable = pressable
+        )
+    }
+
     fun describe(): String {
         val parts = mutableListOf("colour=$colour", "motion=$motion")
         if (!pressable) {

@@ -7,7 +7,6 @@ import com.bradallan.garagedoor.press.Appearance
 import com.bradallan.garagedoor.press.Canvas
 import com.bradallan.garagedoor.press.Motion
 import com.bradallan.garagedoor.press.Press
-import com.bradallan.garagedoor.press.REMARK_MILLIS
 import com.bradallan.garagedoor.press.Reply
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -300,11 +299,16 @@ class PulsingTest {
         runCurrent()
 
         // A grey control that can be hammered gets hammered: a press
-        // that does nothing looks like a press that was missed.
-        assertFalse("locked while the reason is up", canvas.shown.last().pressable)
+        // that does nothing looks like a press that was missed. Flashes
+        // red first - the press definitively failed - then settles to
+        // grey while it holds, for FLASH: the single attention beat now
+        // shared by every hold-then-release, since BLOCK_PRESS_ON_FAIL
+        // was retired into it (Decisions Needed #5).
+        assertEquals(R.color.polestar_fault, canvas.shown.last().colour)
+        assertEquals(Motion.BLINKING, canvas.shown.last().motion)
         assertEquals("Can't reach the garage. Press to try again", canvas.shown.last().caption)
 
-        advanceTimeBy(REMARK_MILLIS - 100)
+        advanceTimeBy(FLASH - 100)
         runCurrent()
         assertFalse("still locked a moment before the line clears", canvas.shown.last().pressable)
 

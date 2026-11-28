@@ -64,7 +64,71 @@ class FakeBridge : GarageBridge {
                 position = "opening", moving = true, nextAction = "stop",
                 direction = "up", online = true, sensorClosed = false,
                 label = "Opening...", actionLabel = "Stop", canPress = true,
-                closeFailed = false, secondsInPosition = 0.0
+                closeFailed = false, secondsInPosition = 0.0, travelSeconds = 12.0
+            )
+        }
+
+        fun closing(): DoorStatus {
+            return DoorStatus(
+                position = "closing", moving = true, nextAction = "stop",
+                direction = "down", online = true, sensorClosed = false,
+                label = "Closing...", actionLabel = "Stop", canPress = true,
+                closeFailed = false, secondsInPosition = 0.0, travelSeconds = 11.0
+            )
+        }
+
+        /**
+         * Interrupted mid-travel. [wasOpening] decides which way the next
+         * press goes: the opener alternates, so a door stopped on the way
+         * up closes next.
+         */
+        fun stopped(wasOpening: Boolean = true): DoorStatus {
+            return DoorStatus(
+                position = "stopped", moving = false,
+                nextAction = if (wasOpening) "close" else "open",
+                direction = if (wasOpening) "up" else "down",
+                online = true, sensorClosed = false,
+                label = "Stopped partway",
+                actionLabel = if (wasOpening) "Close" else "Open",
+                canPress = true, closeFailed = false, secondsInPosition = 2.0,
+                travelSeconds = 6.0
+            )
+        }
+
+        /** Found not-closed with no history. Offers Close without claiming to know. */
+        fun notClosed(): DoorStatus {
+            return DoorStatus(
+                position = "not_closed", moving = false, nextAction = "close",
+                direction = "up", online = true, sensorClosed = false,
+                label = "Not closed", actionLabel = "Close", canPress = true,
+                closeFailed = false, secondsInPosition = 5.0
+            )
+        }
+
+        /**
+         * Asked to shut; the switch never closed. The bridge makes no
+         * promise about which way the next press goes, so nextAction is
+         * unknown and the button just says Press.
+         */
+        fun closeFailed(): DoorStatus {
+            return DoorStatus(
+                position = "not_closed", moving = false, nextAction = "unknown",
+                direction = "none", online = true, sensorClosed = false,
+                label = "Close did not complete", actionLabel = "Press",
+                canPress = true, closeFailed = true, secondsInPosition = 20.0
+            )
+        }
+
+        /**
+         * The bridge is answering; the opener is not. Distinct from the
+         * bridge itself being unreachable, which produces no status at all.
+         */
+        fun offline(): DoorStatus {
+            return DoorStatus(
+                position = "unknown", moving = false, nextAction = "unknown",
+                direction = "none", online = false, sensorClosed = false,
+                label = "Can't reach the garage", actionLabel = "Press",
+                canPress = true, closeFailed = false, secondsInPosition = 0.0
             )
         }
     }

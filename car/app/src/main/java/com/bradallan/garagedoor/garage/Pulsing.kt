@@ -67,6 +67,19 @@ class Pulsing(
     private var believed: DoorStatus? = null
 
     /**
+     * Say it loudly for one beat, then let it settle.
+     *
+     * The single mechanism behind every unexpected case - a hold somebody
+     * else opened, a close that did not complete, a press that failed, a
+     * state discovered by a control that knew nothing. Returns false if a
+     * press cut the announcement short, like any other wait here.
+     */
+    private suspend fun announce(look: Appearance): Boolean {
+        canvas.show(look.announced())
+        return pause(flashMillis)
+    }
+
+    /**
      * Wait, unless this routine is interrupted first.
      *
      * Returns false when a press cut it short, and every wait in here
@@ -93,6 +106,21 @@ class Pulsing(
             ).interrupt()
         }
         running = true
+
+        // No premise to declare means no business acting. A null intent
+        // happens in exactly two situations - nothing has ever been
+        // read and there is no startup assumption to fall back on, or
+        // the bridge itself declined to promise a direction (a stop
+        // with no known history, a close that did not complete) - and
+        // in both the control knows strictly less than the wall button
+        // does. The wall button is no help either, but it does not have
+        // the OPTION of asking first; this one does. A control never
+        // acts on something the user could not have anticipated, and a
+        // direction it cannot even guess at is the plainest case there is.
+        if (pulse.intent == null) {
+            return reading()
+        }
+
         // Grey from the FIRST frame when a guard is coming, not after
         // the reply lands. This client is the thing that asked for the
         // guard, so it knows before it sends - and painting the hopeful
@@ -105,6 +133,34 @@ class Pulsing(
             is Reply.Ok -> said(reply.value)
             is Reply.Refused -> failed(reply.reason)
             is Reply.Unreachable -> failed(reply.reason)
+        }
+    }
+
+    /**
+     * What a press becomes when there is nothing to declare: a read.
+     *
+     * Stays grey throughout - it promises nothing it cannot keep, which
+     * is the whole reason it is reading instead of acting. A successful
+     * read is ANNOUNCED before it settles: the point of reading first was
+     * that the direction was unknown, so whatever it turns out to be is,
+     * by definition, something the user could not have anticipated. A
+     * failed read runs through the same [failed] every other failure
+     * does, which is also where "pressable again, because pressing IS
+     * the retry" already lives.
+     */
+    private suspend fun reading(): Press {
+        canvas.show(look.unavailable(null))
+        return when (val seen = opener.look()) {
+            is Reply.Ok -> {
+                believed = seen.value
+                val settled = look.showing(seen.value)
+                if (!announce(settled)) {
+                    return handedOver()
+                }
+                rest(settled, seen.value)
+            }
+            is Reply.Refused -> failed(seen.reason)
+            is Reply.Unreachable -> failed(seen.reason)
         }
     }
 
@@ -132,7 +188,13 @@ class Pulsing(
                 // controller says is left rather than our own figure -
                 // we may be learning of it for the first time.
                 believed = said.door
-                canvas.show(look.unavailable(said.because))
+                // The user could not have known another device pressed
+                // moments ago, so it is announced before it settles.
+                val held = look.unavailable(said.because)
+                if (!announce(held)) {
+                    return handedOver()
+                }
+                canvas.show(held)
                 if (!pause((said.secondsLeft * MILLIS_PER_SECOND).toLong())) {
                     return handedOver()
                 }
@@ -181,7 +243,14 @@ class Pulsing(
         return when (val seen = opener.look()) {
             is Reply.Ok -> {
                 believed = seen.value
-                rest(look.showing(seen.value), seen.value)
+                val settled = look.showing(seen.value)
+                // They may not have been watching it fail. Anything the
+                // door reports that could not have been anticipated is
+                // announced before it settles.
+                if (seen.value.closeFailed && !announce(settled)) {
+                    return handedOver()
+                }
+                rest(settled, seen.value)
             }
             is Reply.Refused -> failed(seen.reason)
             is Reply.Unreachable -> failed(seen.reason)
@@ -203,8 +272,10 @@ class Pulsing(
      * that could not be reopened from the car.
      */
     private suspend fun failed(reason: String): Press {
-        canvas.show(look.unavailable(reason, pressable = false))
-        if (!pause(REMARK_MILLIS)) {
+        // Red for one beat - the press definitively failed - then grey,
+        // because red is a claim about the door and we know nothing about
+        // the door. One attention beat, the same everywhere.
+        if (!announce(look.trouble(reason))) {
             return handedOver()
         }
         // ALWAYS re-readable, whatever the device's usual policy is.

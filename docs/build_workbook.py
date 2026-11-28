@@ -269,25 +269,35 @@ row([
     "a user action, not a poll.",
 ], ADDED)
 
-group("J - A PRESS THAT DECLARES NOTHING")
+group("J - A PRESS THAT DECLARES NOTHING   *** SUPERSEDED 2026-11-27 - see K1-K3 ***")
 row([
-    "J1", "anything", "anything", "anything", "Press", "(none)", "Moved - always",
-    "Pulse", "whatever comes back", "per the door", "per the door", "per the door",
-    "The wall button has no opinion. With no premise there is nothing to check, so "
-    "this press is never refused. It is the fallback whenever the bridge will not "
-    "promise a direction.",
+    "J1", "anything", "anything", "anything", "Press", "(none)",
+    "a read, never a pulse", "None",
+    "Stays grey while it asks, per K1", "per K2 or K3", "per K2 or K3",
+    "per K2 or K3",
+    "SUPERSEDED. This originally said the wall button has no opinion, so the pulse "
+    "always goes through - that was Decision #4's first answer. The owner then "
+    "ruled: when the intent is unknown or unknowable, the only acceptable press is "
+    "a GET. IMPLEMENTED 2026-11-27 - Pulses.intent() returns null whenever the "
+    "bridge declines to promise a direction (ACTION_UNKNOWN), and Pulsing routes a "
+    "null intent to a read instead of a pulse. This is the SAME mechanism as K1, "
+    "not a second one - the two situations (nothing ever read, and a real reading "
+    "that says unknown) both produce a null intent, and both are handled by the one "
+    "branch at the top of Pulsing.interrupt().",
 ])
 
-group("K - PRESSING A CONTROL THAT KNOWS NOTHING   *** ADDED - ruling of 2026-11-27 ***")
+group("K - PRESSING A CONTROL THAT KNOWS NOTHING   *** ADDED AND IMPLEMENTED 2026-11-27 ***")
 row([
     "K1", "nothing (grey)", "-", "-", "-", "NO PRESS IS SENT - it reads instead",
     "a read", "None",
     "Stays grey while it asks - it promises nothing it cannot keep",
     "unchanged while asking", "until the answer arrives", "per K2 or K3",
     "THE RULE: a press on grey buys information, never movement. The control cannot "
-    "know what a pulse would do, so it finds out first. CHANGE FROM TODAY: a client "
-    "that believes nothing currently declares no intent, and the bridge treats that "
-    "as a wall-button press - it MOVES the door.",
+    "know what a pulse would do, so it finds out first. IMPLEMENTED: Pulsing.interrupt() "
+    "checks pulse.intent == null before doing anything else and routes to reading() "
+    "- opener.pulse() is never called on that path. Previously a client that "
+    "believed nothing declared no intent and the bridge treated that as an ordinary "
+    "wall-button press, moving the door.",
 ], ADDED)
 row([
     "K2", "nothing (grey)", "still unreachable", "-", "-", "(the read failed)",
@@ -454,17 +464,17 @@ for r in [
      "non-action row was consistent.",
      "SETTLED 2026-11-27: the correction stands. A fill error rather than a "
      "decision - the colour had been taken from the state at press time."),
-    (4, "RESOLVED - a pulse with no promised direction still goes through",
-     "After a failed close, or a stop with no known direction, next_action is "
-     "UNKNOWN and the button says Press. The client declares no intent, the premise "
-     "check is skipped, and the pulse goes out.",
-     "SETTLED 2026-11-27: keep it. AND IT DOES NOT CONFLICT WITH K1, which I had "
-     "wrongly flagged as a clash. They are different situations: here the user can "
-     "SEE the state - the tile says Close did not complete, and the button says "
-     "Press rather than Open or Close - so the only unpredictable thing is the "
-     "direction, which the wall button cannot predict either. Under K1 the user can "
-     "see nothing at all. The principle holds in both: never act on something the "
-     "user could not have anticipated."),
+    (4, "SUPERSEDED 2026-11-27 - an unknown intent now reads, never pulses",
+     "First answer: after a failed close, or a stop with no known direction, the "
+     "button says Press and the client declares no intent - keep sending the pulse, "
+     "since the state WAS shown and the wall button is no better informed.",
+     "The owner overruled this directly: when the intent is unknown or unknowable, "
+     "the only acceptable press is a GET. IMPLEMENTED - see K1-K3, which this turned "
+     "out to be the same mechanism as. Pulses.intent() now returns null for "
+     "ACTION_UNKNOWN rather than passing the literal string through (which was also "
+     "a plain bug - the client was declaring the premise \"unknown\"), and Pulsing "
+     "reads instead of pulsing whenever intent is null, regardless of which of the "
+     "two situations produced it."),
     (5, "RESOLVED - one attention beat, BLOCK_PRESS_ON_WARN",
      "A failure held the control for six seconds while a warning flashed for three.",
      "SETTLED 2026-11-27: the six-second hold is retired and everything uses the "
@@ -506,11 +516,15 @@ for r in [
 body(ws5, 4)
 
 # --------------------------------------------------------------- sheet 6
-z = zipfile.ZipFile(SRC)
+#
+# A point-in-time reference - Brad's draft, exactly as submitted, kept so
+# the corrected sheet can be diffed against it. SRC is a session temp path
+# and does not survive past the session that attached it, so once it is
+# gone this is rebuilt from the OUTPUT file's own copy of the sheet rather
+# than lost - the reference only needs to be captured once, not re-read
+# from the original every time this regenerates.
+ws6 = wb.create_sheet("Original (as submitted)")
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
-shared = []
-for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall(NS + "si"):
-    shared.append("".join(t.text or "" for t in si.iter(NS + "t")))
 
 
 def colnum(ref):
@@ -520,19 +534,32 @@ def colnum(ref):
     return n
 
 
-ws6 = wb.create_sheet("Original (as submitted)")
-for rowel in ET.fromstring(z.read("xl/worksheets/sheet1.xml")).iter(NS + "row"):
-    cells = {}
-    maxc = 0
-    for c in rowel.findall(NS + "c"):
-        cn = colnum(c.get("r"))
-        maxc = max(maxc, cn)
-        v = c.find(NS + "v")
-        if c.get("t") == "s" and v is not None:
-            cells[cn] = shared[int(v.text)]
-        elif v is not None:
-            cells[cn] = v.text
-    ws6.append([cells.get(i, "") for i in range(1, maxc + 1)])
+if os.path.exists(SRC):
+    z = zipfile.ZipFile(SRC)
+    shared = []
+    for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall(NS + "si"):
+        shared.append("".join(t.text or "" for t in si.iter(NS + "t")))
+    for rowel in ET.fromstring(z.read("xl/worksheets/sheet1.xml")).iter(NS + "row"):
+        cells = {}
+        maxc = 0
+        for c in rowel.findall(NS + "c"):
+            cn = colnum(c.get("r"))
+            maxc = max(maxc, cn)
+            v = c.find(NS + "v")
+            if c.get("t") == "s" and v is not None:
+                cells[cn] = shared[int(v.text)]
+            elif v is not None:
+                cells[cn] = v.text
+        ws6.append([cells.get(i, "") for i in range(1, maxc + 1)])
+elif os.path.exists(OUT):
+    from openpyxl import load_workbook
+
+    old = load_workbook(OUT)["Original (as submitted)"]
+    for rowel in old.iter_rows(values_only=True):
+        ws6.append(list(rowel))
+else:
+    ws6.append(["SRC is gone and there is no prior OUT to carry forward from."])
+
 for i in range(1, 11):
     ws6.column_dimensions[chr(64 + i)].width = 24
 for c in range(1, 11):
