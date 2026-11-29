@@ -37,7 +37,6 @@ class SectionConfig(
         label = R.string.setting_bridge_token,
         store = store,
         fallback = BuildConfig.BRIDGE_TOKEN,
-        hint = R.string.setting_bridge_token_hint,
         secret = true
     )
 
@@ -121,9 +120,17 @@ class SectionConfig(
         get() = traceSetting.value
 
     override fun settings(): List<Setting> {
-        // The public address is deliberately absent: it is the bridge's to
-        // report, not a person's to type. See BridgeAddresses.
-        return listOf(titleSetting, addresses.lanSetting, traceSetting)
+        // The public address sits directly beneath the LAN one, and is
+        // read-only: it is the bridge's to report, not a person's to
+        // type. Shown rather than hidden because "where would this
+        // device try from away" is a reasonable question to be able to
+        // answer without a laptop. See BridgeAddresses.
+        return listOf(
+            titleSetting,
+            addresses.lanSetting,
+            addresses.publicSetting,
+            traceSetting
+        )
     }
 
     private companion object {

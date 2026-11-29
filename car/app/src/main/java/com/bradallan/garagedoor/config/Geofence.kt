@@ -74,14 +74,12 @@ class Geofence(
         TextSetting(
             key = "$id.geofence.location",
             label = R.string.setting_geofence_location,
-            store = store,
-            hint = R.string.setting_geofence_location_hint
+            store = store
         ),
         TextSetting(
             key = "$id.geofence.distance",
             label = R.string.setting_geofence_distance,
-            store = store,
-            hint = R.string.setting_geofence_distance_hint
+            store = store
         ),
         ToggleSetting(
             key = "$id.geofence.override",

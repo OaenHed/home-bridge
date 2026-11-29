@@ -65,7 +65,20 @@ class TextSetting(
     store: SettingsStore,
     private val fallback: String = "",
     @StringRes private val hint: Int? = null,
-    private val secret: Boolean = false
+    private val secret: Boolean = false,
+    /**
+     * Shown, but not typed into.
+     *
+     * A parameter rather than a second class, because read-only is one
+     * more property of a text field and not a different kind of thing -
+     * the same reason caption and pressability are parameters on an
+     * Appearance. It renders identically to an editable field on
+     * purpose: a value the owner can SEE but not change should still
+     * look like it belongs beside the one they can.
+     */
+    private val readOnly: Boolean = false,
+    /** What an empty read-only field says instead of sitting blank. */
+    @StringRes private val placeholder: Int? = null
 ) : SettingBase(key, label, store) {
 
     val value: String
@@ -78,6 +91,31 @@ class TextSetting(
 
     @Composable
     override fun Editor() {
+        if (readOnly) {
+            // Read straight through, with no remembered copy. There is
+            // nothing to type, so the only way this changes is somebody
+            // else writing it - and a copy taken at first composition
+            // would then show the old value until the screen happened
+            // to rebuild.
+            // DISABLED, not merely readOnly. readOnly alone still draws
+            // at full strength - same border, same text colour - so it
+            // looks exactly like a field that simply has not been typed
+            // in yet, and the first thing anybody does is try to type in
+            // it. Disabled dims the whole control, which is the only
+            // part of this a person actually reads.
+            OutlinedTextField(
+                value = value,
+                onValueChange = { },
+                readOnly = true,
+                enabled = false,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text(stringResource(label)) },
+                placeholder = placeholderText(),
+                supportingText = hintText()
+            )
+            return
+        }
         var current by remember { mutableStateOf(value) }
         OutlinedTextField(
             value = current,
@@ -98,6 +136,14 @@ class TextSetting(
     }
 
     @Composable
+    private fun placeholderText(): (@Composable () -> Unit)? {
+        if (placeholder == null) {
+            return null
+        }
+        return { Text(stringResource(placeholder)) }
+    }
+
+    @Composable
     private fun hintText(): (@Composable () -> Unit)? {
         if (hint == null) {
             return null
@@ -114,12 +160,33 @@ class ToggleSetting(
     private val fallback: Boolean = true
 ) : SettingBase(key, label, store) {
 
+    /**
+     * Observable, and held by the setting rather than by whoever draws it.
+     *
+     * The editor used to keep its own remembered copy, which meant the
+     * flag had two homes: the switch knew it had been flipped and the
+     * store knew, but anything ELSE reading the setting carried on
+     * seeing the old value until something unrelated forced a redraw.
+     * That is how turning diagnostics off left the panel on screen.
+     *
+     * One home, and reading it from a composable subscribes that
+     * composable - so a panel that depends on this flag disappears the
+     * moment the switch moves, without anybody wiring up a callback.
+     */
+    private val state = mutableStateOf(store.flag(key, fallback))
+
     val value: Boolean
-        get() = store.flag(key, fallback)
+        get() = state.value
+
+    private fun set(enabled: Boolean) {
+        // The store first: it is the durable answer, and the state is
+        // only its echo for the screen's benefit.
+        store.putFlag(key, enabled)
+        state.value = enabled
+    }
 
     @Composable
     override fun Editor() {
-        var current by remember { mutableStateOf(value) }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -127,11 +194,8 @@ class ToggleSetting(
         ) {
             Text(stringResource(label))
             Switch(
-                checked = current,
-                onCheckedChange = {
-                    current = it
-                    store.putFlag(key, it)
-                }
+                checked = value,
+                onCheckedChange = { set(it) }
             )
         }
     }

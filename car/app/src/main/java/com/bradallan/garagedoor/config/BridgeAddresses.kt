@@ -43,23 +43,30 @@ class BridgeAddresses(store: SettingsStore, keyOf: (String) -> String) {
         key = keyOf("address"),
         label = R.string.setting_bridge_address,
         store = store,
-        fallback = BuildConfig.BRIDGE_BASE_URL,
-        hint = R.string.setting_bridge_address_hint
+        fallback = BuildConfig.BRIDGE_BASE_URL
     )
 
     /**
-     * Written only by enrolment, and absent from the settings list on
-     * purpose - there is no editor for it anywhere.
+     * Written only by enrolment or rotation, and READ-ONLY wherever it
+     * is shown. It sits in the settings list beside the LAN address so
+     * the owner can see what this device would try from away - but
+     * there is no editor for it, anywhere, deliberately: a public
+     * address somebody typed is a public address somebody can get
+     * wrong, and the failure surfaces as an unreachable garage from the
+     * far side of town rather than as a bad value in a box.
      *
      * Empty is a perfectly ordinary state: a bridge with no port forward
      * configured has no remote route to give out, and one that could not
      * confirm its address declines to guess. Either way this stays as it
-     * was and the client simply has nothing to try from away.
+     * was and the client simply has nothing to try from away - which is
+     * why the empty field says "Enrol to set" rather than looking broken.
      */
-    private val publicSetting = TextSetting(
+    val publicSetting = TextSetting(
         key = keyOf("publicAddress"),
         label = R.string.setting_bridge_public_address,
-        store = store
+        store = store,
+        readOnly = true,
+        placeholder = R.string.setting_bridge_public_address_empty
     )
 
     val lan: String

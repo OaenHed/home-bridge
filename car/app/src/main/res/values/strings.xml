@@ -21,27 +21,21 @@
      to the code and nothing to whoever is reading the screen. -->
     <string name="settings_section_heading">General</string>
     <string name="setting_section_title">Name</string>
-    <string name="setting_bridge_address">Bridge address</string>
-    <string name="setting_bridge_public_address">Bridge address from away</string>
-    <string name="setting_bridge_address_hint">http://host:8420 - several, comma separated, tried in order</string>
+    <string name="setting_bridge_address">Bridge Access on LAN</string>
+    <string name="setting_bridge_public_address">Remote Bridge Access</string>
+    <string name="setting_bridge_public_address_empty">Enrol to set</string>
     <string name="setting_bridge_token">Access token</string>
-    <string name="setting_bridge_token_hint">Stored on this device only. Never shipped in the app.</string>
-    <string name="enrol_not_yet">This device is not enrolled</string>
-    <string name="enrol_done_unnamed">This device is enrolled</string>
-    <string name="enrol_as">Enrolled as %1$s</string>
     <string name="cancel">Cancel</string>
     <string name="enrol_owner">Whose device is this?</string>
     <string name="enrol_owner_hint">Shown in the bridge log, so presses have a name.</string>
     <string name="enrol_phrase">Enrolment phrase</string>
     <string name="enrol_phrase_hint">Set on the bridge. Used once, never stored.</string>
-    <string name="enrol_again">Re-enrol this device</string>
-    <string name="enrol_this_device">Enrol this device</string>
-    <!-- "Only works on the home network" read as though the APP did,
-         which would make it a useless app. It is ENROLMENT that is
-         restricted; once done, the token works from anywhere. -->
-    <string name="enrol_explainer">Gets a token of its own from the bridge. Enrolment only works when connected to the home network.</string>
-    <string name="enrol_working">Asking the bridge…</string>
-    <string name="enrol_done">Enrolled as %1$s</string>
+    <string name="enrol_again">Re-enrol</string>
+    <string name="enrol_this_device">Enrol</string>
+
+    <string name="enrol_phrase_show">Show the phrase</string>
+    <string name="enrol_phrase_hide">Hide the phrase</string>
+    <string name="enrol_working">Asking…</string>
     <string name="setting_device_name">Name</string>
     <string name="setting_device_enabled">Enabled</string>
     <!-- The sample device. Nothing behind it; see DoorLockDevice. -->
@@ -51,9 +45,7 @@
     <string name="setting_lock_parked">Withhold while driving</string>
     <string name="setting_assume_closed">Assume closed at startup</string>
     <string name="setting_geofence_location">Location</string>
-    <string name="setting_geofence_location_hint">Address or lat,long. Not used yet.</string>
     <string name="setting_geofence_distance">Distance from (metres)</string>
-    <string name="setting_geofence_distance_hint">Not used yet.</string>
     <string name="setting_geofence_override">Allow override when out of range</string>
     <string name="setting_geofence_challenge">You are not within normal range. Continue?</string>
     <string name="setting_move_up">Move up</string>

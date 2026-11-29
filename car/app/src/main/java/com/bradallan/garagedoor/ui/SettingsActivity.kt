@@ -1,9 +1,11 @@
 package com.bradallan.garagedoor.ui
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import android.os.Build
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -45,12 +49,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.bradallan.garagedoor.R
 import com.bradallan.garagedoor.config.Configurable
 import com.bradallan.garagedoor.config.HomeConfig
+import com.bradallan.garagedoor.config.Setting
 import com.bradallan.garagedoor.net.DeviceEnrolment
 import com.bradallan.garagedoor.net.EnrolmentResult
 import kotlinx.coroutines.launch
@@ -127,8 +133,16 @@ private fun SettingsScreen(
                 }
                 Spacer(Modifier.height(20.dp))
 
-                Group(config.section) 
-                EnrolButton(config, onEnrolled = onEnrolled)
+                // Enrolment travels with the LAN address, because that is
+                // the only address it can happen over.
+                Group(
+                    config.section,
+                    beside = { setting ->
+                        if (setting === config.section.addresses.lanSetting) {
+                            EnrolButton(config, onEnrolled = onEnrolled)
+                        }
+                    }
+                )
                 Diagnostics(config)
 
                 val ordered = remember(revision) { config.devices }
@@ -227,55 +241,26 @@ private const val LINES_SHOWN = 80
 @Composable
 private fun EnrolButton(config: HomeConfig, onEnrolled: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     var working by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
 
-    val enrolledAs = config.section.owner
     // What the button does differs once there is already a credential, so
     // say which. "Enrol" on a device that is enrolled invites the reading
-    // that nothing has happened yet.
+    // that nothing has happened yet - and the verb is the ONLY thing that
+    // needs to say it, which is why the status line beside it is gone.
     val verb = if (config.section.isEnrolled) {
         R.string.enrol_again
     } else {
         R.string.enrol_this_device
     }
 
-    Spacer(Modifier.height(12.dp))
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+    Spacer(Modifier.width(12.dp))
+    Button(
+        enabled = !working && config.section.isConfigured,
+        onClick = { asking = true }
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = when {
-                    !config.section.isEnrolled -> stringResource(R.string.enrol_not_yet)
-                    enrolledAs.isBlank() -> stringResource(R.string.enrol_done_unnamed)
-                    else -> stringResource(R.string.enrol_as, enrolledAs)
-                },
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Text(
-                text = status ?: stringResource(R.string.enrol_explainer),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (status == null) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.error
-                }
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Button(
-            enabled = !working && config.section.isConfigured,
-            onClick = {
-                status = null
-                asking = true
-            }
-        ) {
-            Text(stringResource(if (working) R.string.enrol_working else verb))
-        }
+        Text(stringResource(if (working) R.string.enrol_working else verb))
     }
 
     if (asking) {
@@ -305,12 +290,17 @@ private fun EnrolButton(config: HomeConfig, onEnrolled: () -> Unit) {
                             working = false
                             onEnrolled()
                         }
+                        // A failure has to be seen, but it does not have
+                        // to live on the screen afterwards. A toast says
+                        // it once and takes no layout with it - the same
+                        // reasoning as the explainers that used to sit
+                        // here permanently and went unread.
                         is EnrolmentResult.Refused -> {
-                            status = outcome.reason
+                            Toast.makeText(context, outcome.reason, Toast.LENGTH_LONG).show()
                             working = false
                         }
                         is EnrolmentResult.Unreachable -> {
-                            status = outcome.message
+                            Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
                             working = false
                         }
                     }
@@ -341,6 +331,11 @@ private fun EnrolDialog(
 ) {
     var owner by remember { mutableStateOf("") }
     var phrase by remember { mutableStateOf("") }
+    // Off by default: the box is masked unless somebody asks otherwise.
+    // Worth offering at all because this is a phrase typed on a CAR's
+    // virtual keyboard, where a silent typo is both easy and invisible,
+    // and the only feedback is a refusal several seconds later.
+    var revealed by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -361,7 +356,32 @@ private fun EnrolDialog(
                     onValueChange = { phrase = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (revealed) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { revealed = !revealed }) {
+                            Icon(
+                                imageVector = if (revealed) {
+                                    Icons.Filled.VisibilityOff
+                                } else {
+                                    Icons.Filled.Visibility
+                                },
+                                // Says what the TAP will do, not what the
+                                // state is - the icon is a button, and a
+                                // button's name is its action.
+                                contentDescription = stringResource(
+                                    if (revealed) {
+                                        R.string.enrol_phrase_hide
+                                    } else {
+                                        R.string.enrol_phrase_show
+                                    }
+                                )
+                            )
+                        }
+                    },
                     label = { Text(stringResource(R.string.enrol_phrase)) },
                     supportingText = { Text(stringResource(R.string.enrol_phrase_hint)) }
                 )
@@ -390,7 +410,15 @@ private fun EnrolDialog(
 @Composable
 private fun Group(
     configurable: Configurable,
-    trailing: @Composable () -> Unit = {}
+    trailing: @Composable () -> Unit = {},
+    /**
+     * An action belonging to ONE of the settings, drawn next to it.
+     *
+     * The group still has no idea what any of its settings mean - it
+     * offers the slot and the caller decides which setting, if any,
+     * earns it. Default draws nothing, which is every setting but one.
+     */
+    beside: @Composable (Setting) -> Unit = {}
 ) {
     // Orange rules, and each group wearing its own glyph.
     //
@@ -427,7 +455,16 @@ private fun Group(
 
     configurable.settings().forEach { setting ->
         Spacer(Modifier.height(12.dp))
-        setting.Editor()
+        // Most settings draw alone and [beside] renders nothing. The one
+        // that does not is enrolment, which belongs to the LAN address
+        // rather than floating below both addresses as though it applied
+        // to either - you cannot enrol over the WAN one.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.weight(1f)) {
+                setting.Editor()
+            }
+            beside(setting)
+        }
     }
     Spacer(Modifier.height(8.dp))
 }
