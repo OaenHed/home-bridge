@@ -462,7 +462,7 @@ private fun SurveyButton(config: HomeConfig, onLine: () -> Unit) {
 
     val survey = remember {
         Survey(
-            locations = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager,
+            context = context,
             trace = config.trace,
             lanAddress = { config.section.addresses.lan }
         )

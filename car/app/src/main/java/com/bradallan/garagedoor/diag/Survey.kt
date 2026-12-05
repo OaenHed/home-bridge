@@ -1,11 +1,14 @@
 package com.bradallan.garagedoor.diag
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,7 +48,7 @@ import kotlin.math.roundToInt
  * go on saying until a geofence actually exists.
  */
 class Survey(
-    private val locations: LocationManager,
+    private val context: Context,
     private val trace: Trace,
     /** Read fresh: the address can change under a running survey. */
     private val lanAddress: () -> String,
@@ -95,6 +98,17 @@ class Survey(
         override fun onProviderDisabled(provider: String) {}
     }
 
+    /**
+     * Suppressed because lint is reading the RELEASE manifest, where the
+     * permission is deliberately absent - see the class note. It is
+     * right that it is absent and right that lint says so; what lint
+     * cannot see is that the control which calls this is not drawn in a
+     * build that does not declare it, and that the call below is guarded
+     * at runtime regardless. The alternative is declaring a location
+     * permission in the shipped app to keep a check quiet, which is the
+     * opposite of what the check is for.
+     */
+    @SuppressLint("MissingPermission")
     fun start() {
         if (running) {
             return
@@ -117,6 +131,22 @@ class Survey(
         lanDistance = null
         trace.note("survey: started - accuracy and LAN only, no coordinates")
 
+        // Asked here, immediately before the call that needs it, rather
+        // than trusted from the caller. It is the honest guard - a
+        // survey started without permission should say so rather than
+        // sit there recording nothing - and it is also what lets lint
+        // see that the call below is protected.
+        if (ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACCESS_FINE_LOCATION
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            trace.note("survey: no location permission - nothing to record")
+            running = false
+            return
+        }
+
+        val locations = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+
         // Both providers, tagged in every line. Which one is answering is
         // itself a finding: network positioning indoors is 20-50m and
         // will quietly stand in for GPS without saying so.
@@ -137,6 +167,8 @@ class Survey(
         }
         running = false
         try {
+            val locations =
+                context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
             locations.removeUpdates(listener)
         } catch (refused: SecurityException) {
             // Nothing to remove, which is not a problem worth reporting.

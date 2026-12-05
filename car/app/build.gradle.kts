@@ -52,7 +52,7 @@ android {
         // is uploaded and never releases it again - discarding the
         // draft does not give it back. The number is a sequence, not a
         // description of the build.
-        versionCode = 2
+        versionCode = 3
         versionName = "0.1.0"
 
         buildConfigField(
