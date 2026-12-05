@@ -32,6 +32,7 @@ from __future__ import annotations
 import pytest
 from conftest import FakeClock
 
+from garagebridge.controller import DEFAULT_PULSE_SPACING_SECONDS as SPACING
 from garagebridge.controller import DoorController
 from garagebridge.garagedoor import PressResult
 from garagebridge.doorstate import DoorPosition, NextAction
@@ -232,9 +233,10 @@ async def test_the_guard_is_a_standing_instruction_not_a_prediction(door, clock)
     controller = build(door, clock)
     await controller.refresh()
 
-    # Opening from closed: it fits.
+    # Opening from closed: it fits. GUARD is longer than the pulse
+    # spacing, so this is the guard holding and not the spacing.
     await controller.press(NextAction.OPEN, open_guard_seconds=GUARD)
-    clock.advance(0.5)
+    clock.advance(SPACING + 0.25)
     assert (await controller.press()).result is PressResult.HELD
 
     # Wait it out, then stop the door partway.
@@ -242,18 +244,37 @@ async def test_the_guard_is_a_standing_instruction_not_a_prediction(door, clock)
     await controller.press(open_guard_seconds=GUARD)
     assert controller.status.position is DoorPosition.STOPPED
 
-    # Stopped partway is already off the floor. The same instruction was
-    # sent and this time it does not apply, so the door can be reversed
-    # immediately.
+    # Stopped partway is already off the floor, so the GUARD does not
+    # apply - the same instruction was sent and the bridge declined the
+    # occasion. What remains is the pulse spacing, which applies to
+    # every pulse and is the shorter of the two. "Immediately" is what
+    # this used to say, and no opener would have honoured it.
+    assert (await controller.press(open_guard_seconds=GUARD)).result is PressResult.HELD
+    clock.advance(SPACING)
     assert (await controller.press(open_guard_seconds=GUARD)).result is PressResult.PRESSED
 
 
 async def test_a_press_that_asks_for_no_guard_gets_none(door, clock):
-    """No floor here either. The bridge obeys the caller."""
+    """No floor under the GUARD. The bridge still obeys the caller.
+
+    What it does not mean, and did not used to have to say: that a press
+    may follow another instantly. The pulse spacing is a separate pause
+    for a separate reason - the opener ignores a trigger that arrives too
+    soon, and a pulse the bridge assumed landed is worse than one it
+    never sent. The guard is about people; the spacing is about
+    hardware, and the bridge owns hardware facts the way it owns the
+    close grace.
+    """
     controller = build(door, clock)
     await controller.refresh()
 
     await controller.press(NextAction.OPEN)
+
+    # Asking for no guard buys nothing shorter than the spacing...
+    assert (await controller.press()).result is PressResult.HELD
+
+    # ...and nothing longer than it either, which is the actual claim.
+    clock.advance(SPACING)
     assert (await controller.press()).result is PressResult.PRESSED
 
 

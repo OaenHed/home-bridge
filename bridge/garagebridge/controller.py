@@ -68,6 +68,28 @@ MIN_TRAVEL_SECONDS = 1.0
 # IS on file falls back to the same number this class would have used.
 DEFAULT_CLOSE_GRACE_SECONDS = 5.0
 
+# How long a pulse needs to itself before the next one means anything.
+#
+# An opener's logic board ignores a trigger arriving on the heels of the
+# last one - a reversal straight after a stop especially, where the motor
+# has not finished giving up yet. The bridge cannot see that happen: a
+# pulse is fire-and-forget and the only feedback is a reed switch that
+# says shut or not-shut, much later.
+#
+# So a pulse sent inside that window is worse than no pulse at all. It is
+# assumed to have landed (see _apply_expected_effect), and the door then
+# spends a whole travel time being described as moving when it never
+# left. That is not a hypothetical: a door was stopped halfway, pressed
+# again 1.0s later, and the bridge reported it closing for thirteen
+# seconds before inventing a close that had failed - over a door that had
+# not moved since the stop.
+#
+# Specified rather than measured, like the rest of the timings here, and
+# comfortably longer than any debounce actually observed. A press inside
+# the window is REFUSED and says so, which is the one thing the bridge
+# can do honestly. Pretending is what it did before.
+DEFAULT_PULSE_SPACING_SECONDS = 1.5
+
 
 class DoorController(GarageDoor):
     def __init__(
@@ -82,6 +104,10 @@ class DoorController(GarageDoor):
         open_seconds: float = 12.0,
         close_seconds: float = 11.0,
         close_grace_seconds: float = DEFAULT_CLOSE_GRACE_SECONDS,
+        # Not asked for on the Add form either, and for the same reason
+        # as the grace: it is the bridge's tolerance of the hardware, not
+        # a fact about anybody's door.
+        pulse_spacing_seconds: float = DEFAULT_PULSE_SPACING_SECONDS,
         offline_after_failures: int = 3,
         # Two minutes, not thirty seconds. The offer has to survive
         # somebody reading a warning, deciding, and reaching for the
@@ -97,6 +123,7 @@ class DoorController(GarageDoor):
         self._open_seconds = open_seconds
         self._close_seconds = close_seconds
         self._close_grace_seconds = close_grace_seconds
+        self._pulse_spacing_seconds = pulse_spacing_seconds
         self._offline_after_failures = offline_after_failures
         self._confirm_window = confirm_window_seconds
         self._log = logger or logging.getLogger(__name__)
@@ -507,16 +534,27 @@ class DoorController(GarageDoor):
             self._close_failed = False
             self._apply_expected_effect()
 
+            # EVERY pulse earns a pause now, not only the one off the
+            # floor. Two reasons for one mechanism, and the longer wins:
+            #
+            #   the spacing   the opener ignores a trigger that arrives
+            #                 too soon after the last, and a pulse the
+            #                 bridge assumed landed is worse than one it
+            #                 never sent - see DEFAULT_PULSE_SPACING_SECONDS
+            #   the guard     a press that lifted the door off the floor
+            #                 must not be reversed into the concrete by
+            #                 the next one. The caller's number, honoured
+            #                 as given
+            #
             # relay_target is OPEN only when the sensor read closed, so
-            # this is exactly "a pulse that started the door off the
-            # floor" and nothing else. See the docstring for why reversing
-            # inside it hits the concrete.
+            # that second case is exactly "a pulse that started the door
+            # off the floor" and nothing else.
             self._held_interruption = None
-            if relay_target is DoorPosition.OPEN and open_guard_seconds > 0.0:
-                self._hold_until = now + open_guard_seconds
+            settle = self._pulse_spacing_seconds
+            if relay_target is DoorPosition.OPEN and open_guard_seconds > settle:
+                settle = open_guard_seconds
                 self._log.info("opening - guarded for %.1fs", open_guard_seconds)
-            else:
-                self._hold_until = 0.0
+            self._hold_until = now + settle
 
             self._log.info("pressed -> %s", self._position.value)
             return PressOutcome(PressResult.PRESSED, self.status)

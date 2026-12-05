@@ -27,7 +27,11 @@ from __future__ import annotations
 
 import logging
 
-from .controller import DEFAULT_CLOSE_GRACE_SECONDS, DoorController
+from .controller import (
+    DEFAULT_CLOSE_GRACE_SECONDS,
+    DEFAULT_PULSE_SPACING_SECONDS,
+    DoorController,
+)
 from .declared import DeviceSpec
 from .device import Clock, DoorDevice, SensorReading
 from .doorstate import Direction, DoorPosition
@@ -37,6 +41,13 @@ from .garagedoor import DOOR_FIELDS, GarageDoor
 from .iot import IoTDevice, ProbeResult
 
 CLOSED_ENOUGH = 0.01
+
+# What a logic board does with a trigger that arrives too soon: nothing.
+# Imitated here because the bridge was caught by it on a real opener -
+# see _pulse. Deliberately shorter than the controller's own spacing, so
+# the margin between "the bridge will not send it" and "the opener would
+# have eaten it" is visible rather than exactly nil.
+OPENER_DEBOUNCE_SECONDS = DEFAULT_PULSE_SPACING_SECONDS / 3
 OBSTRUCTION_AT = 0.5
 
 
@@ -53,6 +64,10 @@ class SimulatedDoorDevice(DoorDevice):
     ) -> None:
         self._clock = clock
         self._travel_seconds = travel_seconds
+        # Far enough back that the first press is never swallowed. A
+        # simulated door that ignored its own first pulse would be
+        # reproducing a fault nobody has.
+        self._last_pulse = clock.monotonic() - OPENER_DEBOUNCE_SECONDS
         self._travel = 1.0 if starts_open else 0.0  # 0.0 shut, 1.0 fully open
         self._moving = Direction.NONE
         # Whichever way it must have been travelling to get where it is.
@@ -131,7 +146,25 @@ class SimulatedDoorDevice(DoorDevice):
         self._last_direction = Direction.UP
 
     def _pulse(self) -> None:
-        """One press of the wall button."""
+        """One press of the wall button, or none if it came too soon.
+
+        A real logic board ignores a trigger on the heels of the last
+        one, and this imitates that because the bridge got caught by it:
+        a door stopped halfway, pressed again a second later, and the
+        opener ate the press while the bridge spent a travel time
+        describing a door that never moved.
+
+        Shorter than DEFAULT_PULSE_SPACING_SECONDS on purpose. The
+        controller's spacing is what keeps a press from ever reaching
+        this window; the two being equal would make that margin
+        invisible, and a simulator that only just fails to reproduce a
+        fault is no better than one that cannot.
+        """
+        now = self._clock.monotonic()
+        if now - self._last_pulse < OPENER_DEBOUNCE_SECONDS:
+            return
+        self._last_pulse = now
+
         self._advance()
 
         if self._moving is not Direction.NONE:

@@ -34,6 +34,29 @@ Done once, in the Play Console.
   Google accounts that will install it. A tester must accept the opt-in
   link once before Play will show them the app.
 
+## Store graphics
+
+Everything the listing needs is in `store/`, and both halves are
+reproducible rather than hand-made:
+
+- `icon-512.png` and `feature-1024x500.png` come from
+  `store/make-graphics.py`, which draws the icon from the SAME two paths
+  as `ic_launcher_foreground.xml`. A store icon redrawn by hand is how a
+  listing ends up not quite matching the thing on the phone.
+- `home.png` and `settings.png` come from `store/take-screenshots.sh`,
+  taken off a running emulator: pictures of a real build rather than a
+  mock-up of one.
+
+**The screenshots are the one place a private address can escape.** The
+settings page shows the owner's LAN address and the public address their
+bridge answers on, one above the other, and a store listing is about as
+public as a thing gets. The script's frame starts below both. If the
+page layout changes, look at the output and move that number - it cannot
+check itself.
+
+Play also refuses a screenshot taller than 2:1 and a phone screen is
+1:2.22, so every capture is cropped whatever else is done to it.
+
 ## Data safety answers
 
 The honest answers, and the reasoning for each, because the form's wording

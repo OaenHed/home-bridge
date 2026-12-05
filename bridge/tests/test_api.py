@@ -4,6 +4,7 @@ import httpx
 import pytest
 from conftest import FakeClock
 
+from garagebridge.controller import DEFAULT_PULSE_SPACING_SECONDS as SPACING
 from garagebridge.api import create_app
 from garagebridge.catalogue import Catalogue
 from garagebridge.auth import TokenAuthenticator
@@ -102,13 +103,21 @@ async def test_press_returns_202_and_the_new_status(client):
     assert body["door"]["moving"] is True
 
 
-async def test_press_is_never_refused(client):
-    """No 409 exists any more. A wall button does not argue."""
+async def test_press_is_never_refused(client, clock):
+    """No 409 exists any more. A wall button does not argue.
+
+    The clock moves between presses because a wall button cannot be
+    pressed five times in no time at all. A press inside the pulse
+    spacing is refused - see DEFAULT_PULSE_SPACING_SECONDS - and that
+    refusal is about the opener's input, not about arguing with the
+    caller's intent, which is what this test is here to pin.
+    """
     async with client:
         for _ in range(5):
             response = await client.post("/api/door/garage/press", headers=AUTH)
             assert response.status_code == 202
             assert response.json()["result"] == "pressed"
+            clock.advance(SPACING)
 
 
 async def test_there_is_no_open_or_close_verb(client):

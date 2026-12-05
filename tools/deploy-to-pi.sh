@@ -16,6 +16,17 @@ if [[ "${2:-}" == "--lan" ]]; then
 fi
 
 KEY="${GARAGE_PI_KEY:-$HOME/.ssh/bridge_ed25519}"
+if [ ! -f "$KEY" ]; then
+    # The default is a placeholder, because the name of somebody's key is
+    # nobody else's business. Say so plainly: ssh's own message for a
+    # missing identity file is a warning followed by "Permission denied
+    # (publickey)", which reads as a key that was REJECTED.
+    echo "No ssh key at $KEY." >&2
+    echo "Point GARAGE_PI_KEY at yours:" >&2
+    echo >&2
+    echo "    GARAGE_PI_KEY=~/.ssh/your_key $0 $*" >&2
+    exit 1
+fi
 SSH=(ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$TARGET")
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
