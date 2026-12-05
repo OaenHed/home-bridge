@@ -129,6 +129,15 @@ android {
     }
 
     buildTypes {
+        debug {
+            // So a debug build can be installed ALONGSIDE the one from
+            // Play rather than instead of it. Signatures differ, so
+            // without this the install is refused and the only way
+            // through is uninstalling - which takes the token and the
+            // device's enrolment with it.
+            applicationIdSuffix = ".debug"
+        }
+
         release {
             // Empty, always. The user enters an address in Settings and
             // enrols for a token; neither belongs in a shipped artifact.

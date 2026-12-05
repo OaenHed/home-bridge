@@ -1,0 +1,280 @@
+package com.bradallan.garagedoor.diag
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
+
+/**
+ * A walk, measured, so a geofence can be designed from numbers rather
+ * than from what GPS is supposed to do.
+ *
+ * Three questions, and none of them can be answered from a desk:
+ *
+ *   - How accurate is a fix at THIS house? Open sky is 3-8m and a
+ *     driveway between two buildings can be 30m with a consistent bias.
+ *     The spread at one address is the only figure a radius can be
+ *     chosen from.
+ *   - Where on the approach does the LAN take over? Rejoining the home
+ *     network is a free, permission-free "I am home" - but it happens
+ *     late, and how late is the whole question.
+ *   - How long after the screen wakes is a fix worth trusting? The first
+ *     one is often hundreds of metres out.
+ *
+ * **No coordinates are recorded.** Only the accuracy, the provider, and
+ * the distance from wherever the survey was started. A trace gets pasted
+ * into chats and bug reports; a house's latitude does not belong in one.
+ *
+ * **Debug builds only, by construction.** The location permission is
+ * declared in the debug manifest and nowhere else, so in a release build
+ * this class cannot run and the control that starts it is not offered -
+ * see [isAvailableIn]. The shipped app still requests no location
+ * permission at all, which is what docs/PRIVACY.md says and what it will
+ * go on saying until a geofence actually exists.
+ */
+class Survey(
+    private val locations: LocationManager,
+    private val trace: Trace,
+    /** Read fresh: the address can change under a running survey. */
+    private val lanAddress: () -> String,
+    private val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(2, TimeUnit.SECONDS)
+        .readTimeout(2, TimeUnit.SECONDS)
+        .build()
+) {
+
+    /**
+     * Made per RUN, not once per Survey.
+     *
+     * stop() cancels it, and a cancelled scope stays cancelled - so a
+     * second survey in the same sitting silently never probed the LAN
+     * and reported "never answered" over a bridge that was answering
+     * fine. Anybody measuring a walk stops and starts more than once.
+     */
+    private var scope: CoroutineScope? = null
+
+    private var startedAt: Long = 0L
+    private var origin: Location? = null
+    private var lastLogged: Long = 0L
+    private var lastProbed: Long = 0L
+
+    /** Everything seen, for the summary that is the real output. */
+    private val accuracies = mutableListOf<Float>()
+    private var firstTrustedAt: Long? = null
+    private var firstLanAt: Long? = null
+    private var lanDistance: Int? = null
+
+    @Volatile
+    private var lanReachable: Boolean? = null
+
+    var running: Boolean = false
+        private set
+
+    private val listener = object : LocationListener {
+        override fun onLocationChanged(fix: Location) = record(fix)
+
+        // Required on API 29 and below, and deprecated above. Empty on
+        // purpose: provider availability is not what is being measured.
+        @Deprecated("Required by the API level this app still supports")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {
+        }
+
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+    }
+
+    fun start() {
+        if (running) {
+            return
+        }
+        running = true
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        startedAt = System.currentTimeMillis()
+        origin = null
+        // Everything that gates on elapsed time has to go back to zero
+        // with the clock it is measured against. Left over from a
+        // previous run, these are in the future and every sample is
+        // judged "too soon to log" - which is a survey that records a
+        // summary and no evidence.
+        lastLogged = 0L
+        lastProbed = 0L
+        lanReachable = null
+        accuracies.clear()
+        firstTrustedAt = null
+        firstLanAt = null
+        lanDistance = null
+        trace.note("survey: started - accuracy and LAN only, no coordinates")
+
+        // Both providers, tagged in every line. Which one is answering is
+        // itself a finding: network positioning indoors is 20-50m and
+        // will quietly stand in for GPS without saying so.
+        for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+            try {
+                locations.requestLocationUpdates(provider, SAMPLE_MILLIS, 0f, listener)
+            } catch (refused: SecurityException) {
+                trace.note("survey: $provider refused - permission not granted")
+            } catch (missing: IllegalArgumentException) {
+                trace.note("survey: $provider is not on this device")
+            }
+        }
+    }
+
+    fun stop() {
+        if (!running) {
+            return
+        }
+        running = false
+        try {
+            locations.removeUpdates(listener)
+        } catch (refused: SecurityException) {
+            // Nothing to remove, which is not a problem worth reporting.
+        }
+        summarise()
+        scope?.cancel()
+        scope = null
+    }
+
+    private fun record(fix: Location) {
+        val now = System.currentTimeMillis()
+        val since = now - startedAt
+        val first = origin
+        if (first == null) {
+            origin = fix
+        }
+        val metres = first?.distanceTo(fix)?.roundToInt() ?: 0
+        val accuracy = fix.accuracy
+
+        accuracies += accuracy
+        if (firstTrustedAt == null && accuracy <= TRUSTED_METRES) {
+            firstTrustedAt = since
+        }
+
+        probe(since, metres)
+
+        // Every other second. A fix a second for a ten-minute walk would
+        // evict everything else from a log that holds three hundred lines.
+        if (since - lastLogged < LOG_EVERY_MILLIS && lastLogged != 0L) {
+            return
+        }
+        lastLogged = since
+        trace.note(
+            "survey %s %s +/-%.0fm %dm from start, lan %s".format(
+                clock(since), fix.provider ?: "?", accuracy, metres, lanWord()
+            )
+        )
+    }
+
+    private fun lanWord(): String = when (lanReachable) {
+        true -> "yes"
+        false -> "no"
+        null -> "?"
+    }
+
+    /**
+     * Does the bridge answer on its LAN address?
+     *
+     * /api/health needs no credential, which is what makes this usable
+     * as a presence signal: no token, no permission, no wifi API - and
+     * reading the SSID would have needed the very location permission
+     * this is trying to do without.
+     */
+    private fun probe(since: Long, metres: Int) {
+        if (since - lastProbed < PROBE_EVERY_MILLIS && lastProbed != 0L) {
+            return
+        }
+        lastProbed = since
+        val address = lanAddress().split(",").firstOrNull()?.trim().orEmpty()
+        if (address.isEmpty()) {
+            return
+        }
+        scope?.launch {
+            val reachable = try {
+                http.newCall(
+                    Request.Builder().url(address.trimEnd('/') + "/api/health").get().build()
+                ).execute().use { it.isSuccessful }
+            } catch (error: IOException) {
+                false
+            } catch (error: Exception) {
+                false
+            }
+            if (reachable && firstLanAt == null) {
+                firstLanAt = since
+                lanDistance = metres
+                trace.note("survey: LAN first answered at ${clock(since)}, ${metres}m from start")
+            }
+            lanReachable = reachable
+        }
+    }
+
+    /** The part worth reading. The per-sample lines are the evidence. */
+    private fun summarise() {
+        if (accuracies.isEmpty()) {
+            trace.note("survey: stopped with no fixes - was location switched on?")
+            return
+        }
+        val sorted = accuracies.sorted()
+        val median = sorted[sorted.size / 2]
+        trace.note(
+            "survey: %d fixes, best %.0fm, median %.0fm, worst %.0fm".format(
+                sorted.size, sorted.first(), median, sorted.last()
+            )
+        )
+        trace.note(
+            "survey: first fix within ${TRUSTED_METRES.toInt()}m after " +
+                (firstTrustedAt?.let { clock(it) } ?: "never")
+        )
+        trace.note(
+            "survey: LAN " + (firstLanAt?.let {
+                "answered at ${clock(it)}, ${lanDistance}m from start"
+            } ?: "never answered")
+        )
+    }
+
+    private fun clock(millis: Long): String {
+        val seconds = millis / 1000
+        return "%d:%02d".format(seconds / 60, seconds % 60)
+    }
+
+    companion object {
+        private const val SAMPLE_MILLIS = 1_000L
+        private const val LOG_EVERY_MILLIS = 2_000L
+        private const val PROBE_EVERY_MILLIS = 3_000L
+
+        /** What a fence could plausibly be built on. See the class note. */
+        private const val TRUSTED_METRES = 10f
+
+        /**
+         * Whether this build can survey at all.
+         *
+         * Asked of the MANIFEST rather than of BuildConfig, because the
+         * thing that actually decides is whether the permission was
+         * declared - and it is declared in the debug manifest only. A
+         * release build answers false and the control is never drawn,
+         * which is the same answer for the same reason.
+         */
+        fun isAvailableIn(context: Context): Boolean {
+            return try {
+                val info = context.packageManager.getPackageInfo(
+                    context.packageName, PackageManager.GET_PERMISSIONS
+                )
+                info.requestedPermissions?.contains(
+                    android.Manifest.permission.ACCESS_FINE_LOCATION
+                ) == true
+            } catch (missing: PackageManager.NameNotFoundException) {
+                false
+            }
+        }
+    }
+}

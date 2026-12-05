@@ -1,6 +1,9 @@
 package com.bradallan.garagedoor.ui
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.net.nsd.NsdManager
 import android.os.Bundle
 import android.widget.Toast
@@ -76,7 +79,11 @@ import com.bradallan.garagedoor.net.NsdBridgeSearch
 import com.bradallan.garagedoor.net.SearchResult
 import com.bradallan.garagedoor.net.EnrolmentResult
 import kotlinx.coroutines.launch
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import com.bradallan.garagedoor.diag.BuildIdentity
+import com.bradallan.garagedoor.diag.Survey
 import com.bradallan.garagedoor.diag.TraceLog
 
 /**
@@ -396,6 +403,7 @@ private fun Diagnostics(config: HomeConfig) {
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.weight(1f)
         )
+        SurveyButton(config, onLine = { revision++ })
         TextButton(onClick = {
             log.clear()
             revision++
@@ -435,6 +443,65 @@ private fun Diagnostics(config: HomeConfig) {
 
 /** Enough to cover a press and everything it set off. */
 private const val LINES_SHOWN = 80
+
+/**
+ * Measures a walk, where the build is allowed to.
+ *
+ * Offered only where the location permission is DECLARED, which is the
+ * debug manifest and nowhere else - so a release build never draws this
+ * and never asks for anything. See Survey, and docs/PRIVACY.md, which
+ * says the shipped app requests no location permission and will go on
+ * being true.
+ */
+@Composable
+private fun SurveyButton(config: HomeConfig, onLine: () -> Unit) {
+    val context = LocalContext.current
+    if (!Survey.isAvailableIn(context)) {
+        return
+    }
+
+    val survey = remember {
+        Survey(
+            locations = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager,
+            trace = config.trace,
+            lanAddress = { config.section.addresses.lan }
+        )
+    }
+    var running by remember { mutableStateOf(false) }
+
+    val ask = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            survey.start()
+            running = true
+        } else {
+            Toast.makeText(
+                context, "Location is what a survey measures.", Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    TextButton(onClick = {
+        if (running) {
+            survey.stop()
+            running = false
+            onLine()
+            return@TextButton
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            survey.start()
+            running = true
+        } else {
+            ask.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }) {
+        Text(if (running) "Stop survey" else "Survey")
+    }
+}
 
 /**
  * Asks the bridge for a token belonging to this device alone.
