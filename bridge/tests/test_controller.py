@@ -269,6 +269,62 @@ async def test_reaching_closed_clears_a_previous_failure(door, clock):
     assert status.close_failed is False
 
 
+async def test_pressing_after_a_failed_close_reports_moving_in_an_unpromised_direction(
+    door, clock
+):
+    """F2 on the bridge: pulsing out of close_failed moves the door.
+
+    Before MOVING existed, _apply_expected_effect moved close_failed to
+    UNKNOWN (moving=False), so the client skipped both the travel wait
+    and the settle read and sat on 'Position unknown' over a moving door.
+    """
+    controller = build(door, clock)
+    await controller.refresh()
+    await controller.press()
+    clock.advance(TRAVEL + 1)
+    await controller.refresh()
+
+    door.obstruct_next_close = True
+    await controller.press()
+    clock.advance(TRAVEL + GRACE + 1)
+    assert (await controller.refresh()).close_failed is True
+
+    outcome = await controller.press()
+    assert outcome.result is PressResult.PRESSED
+    assert outcome.status.close_failed is False
+    assert outcome.status.position is DoorPosition.MOVING
+    assert outcome.status.position.is_moving is True
+    assert outcome.status.label == "Moving..."
+    assert outcome.status.next_action is NextAction.STOP
+
+
+async def test_an_unpromised_traverse_still_open_at_the_end_settles_to_not_closed(
+    clock,
+):
+    """If F2 pulsed upward (because the previous close was stopped rather
+    than reversed), the switch stays open and the door settles to
+    NOT_CLOSED offering Close - not wedged on UNKNOWN.
+    """
+    device = RecordingDevice(fully_closed=False)
+    controller = build(device, clock)
+    await controller.refresh()               # NOT_CLOSED, UP
+    await controller.press()                 # CLOSING
+    clock.advance(TRAVEL + GRACE + 1)
+    assert (await controller.refresh()).close_failed is True
+
+    outcome = await controller.press()       # MOVING, direction NONE
+    assert outcome.status.position is DoorPosition.MOVING
+
+    clock.advance(5.0)
+    assert (await controller.refresh()).position is DoorPosition.MOVING
+
+    clock.advance(TRAVEL)
+    settled = await controller.refresh()
+    assert settled.position is DoorPosition.NOT_CLOSED
+    assert settled.close_failed is False
+    assert settled.next_action is NextAction.CLOSE
+
+
 # -- the bridge losing the door -------------------------------------------
 
 

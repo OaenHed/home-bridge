@@ -530,7 +530,13 @@ function glyph(device) {
 function tone(device) {
   if (!device.online) { return "var(--dim)"; }
   if (device.closeFailed) { return "var(--fault)"; }
-  if (device.position === "stopped") { return "var(--warn)"; }
+  // "moving" is a traverse in a direction nobody promised - see the
+  // controller's MOVING. Yellow for the same reason "stopped" is: the
+  // door is doing something, and which way is not a claim anyone can
+  // make. The app says the same, which is what the note above is for.
+  if (device.position === "stopped" || device.position === "moving") {
+    return "var(--warn)";
+  }
   if (device.position === "closed") { return "var(--text)"; }
   return "var(--accent)";
 }

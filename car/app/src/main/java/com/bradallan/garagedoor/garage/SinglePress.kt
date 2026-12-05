@@ -36,10 +36,14 @@ class SinglePress(
     private val opener: OpenerController,
     private val look: DoorLook,
     private val pulses: Pulses,
-    private val pulse: Pulse
+    private val pulse: Pulse?
 ) : Press {
 
     override suspend fun interrupt(): Press {
+        if (pulse == null) {
+            glance()
+            return this
+        }
         canvas.show(frame(opener.pulse(pulse)))
         return this
     }
@@ -91,7 +95,8 @@ class SinglePress(
     }
 
     /** What a surface shows before anything has been asked. */
-    fun pending(): Appearance = look.asking(pulse.intent)
+    fun pending(): Appearance =
+        if (pulse == null) look.unavailable(null) else look.asking(pulse.intent)
 
     /**
      * A look with no press, for a refresh rather than a tap.

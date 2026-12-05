@@ -33,13 +33,18 @@ class DoorPosition(enum.Enum):
     OPENING = "opening"
     OPEN = "open"
     CLOSING = "closing"
+    MOVING = "moving"
     STOPPED = "stopped"
     NOT_CLOSED = "not_closed"
     UNKNOWN = "unknown"
 
     @property
     def is_moving(self) -> bool:
-        return self in (DoorPosition.OPENING, DoorPosition.CLOSING)
+        return self in (
+            DoorPosition.OPENING,
+            DoorPosition.CLOSING,
+            DoorPosition.MOVING,
+        )
 
 
 class Direction(enum.Enum):
@@ -164,6 +169,7 @@ class DoorStatus:
             DoorPosition.OPENING: "Opening...",
             DoorPosition.OPEN: "Open",
             DoorPosition.CLOSING: "Closing...",
+            DoorPosition.MOVING: "Moving...",
             DoorPosition.STOPPED: "Stopped partway",
             DoorPosition.NOT_CLOSED: "Not closed",
             DoorPosition.UNKNOWN: "Position unknown",

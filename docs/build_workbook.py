@@ -232,6 +232,21 @@ row([
     "apart, so the bridge promises nothing about direction. Red because this is the "
     "door reporting a fault about itself, not a link we cannot reach.",
 ], ADDED)
+row([
+    "F2", "Close did not complete (red, closeFailed)", "Not closed",
+    "Not closed, closeFailed, direction NONE", "Press", "(none)", "Moved", "Pulse",
+    "Yellow breathing for the traverse, then FLASH discovered state for "
+    "BLOCK_PRESS_ON_WARN, then steady",
+    "Moving..., then Closed or Not closed",
+    "max(UP, DOWN) + SETTLE_MARGIN + BLOCK_PRESS_ON_WARN",
+    "White (if closed) or Orange (if not closed)",
+    "ADDED 2026-12-05: pressing a reported fault pulses with no intent declared "
+    "and no open guard. Unlike grey (K1), the fault is shown in red so the owner "
+    "is responding to it rather than acting out of habit, and a GET on closeFailed "
+    "would re-read closeFailed forever. Neither bridge nor driver knows whether the "
+    "opener stopped or reversed, so it breathes yellow while moving and flashes "
+    "whichever state the settle read discovers.",
+], ADDED)
 
 group("G - THE OPENER IS UNREACHABLE, BUT THE BRIDGE ANSWERS   *** ADDED ***")
 row([
@@ -269,21 +284,18 @@ row([
     "a user action, not a poll.",
 ], ADDED)
 
-group("J - A PRESS THAT DECLARES NOTHING   *** SUPERSEDED 2026-11-27 - see K1-K3 ***")
+group("J - A PRESS THAT DECLARES NOTHING   *** NARROWED 2026-12-05 - see F2 and K1-K3 ***")
 row([
-    "J1", "anything", "anything", "anything", "Press", "(none)",
+    "J1", "non-fault with unknown action", "anything", "anything", "Press", "(none)",
     "a read, never a pulse", "None",
     "Stays grey while it asks, per K1", "per K2 or K3", "per K2 or K3",
     "per K2 or K3",
-    "SUPERSEDED. This originally said the wall button has no opinion, so the pulse "
-    "always goes through - that was Decision #4's first answer. The owner then "
-    "ruled: when the intent is unknown or unknowable, the only acceptable press is "
-    "a GET. IMPLEMENTED 2026-11-27 - Pulses.intent() returns null whenever the "
-    "bridge declines to promise a direction (ACTION_UNKNOWN), and Pulsing routes a "
-    "null intent to a read instead of a pulse. This is the SAME mechanism as K1, "
-    "not a second one - the two situations (nothing ever read, and a real reading "
-    "that says unknown) both produce a null intent, and both are handled by the one "
-    "branch at the top of Pulsing.interrupt().",
+    "NARROWED 2026-12-05. On 2026-11-27 all ACTION_UNKNOWN states were routed to a "
+    "GET (K1-K3). In practice that trapped closeFailed in a permanent read loop, "
+    "leaving the door only closable from the wall button. A reported fault (red, "
+    "closeFailed) now pulses with no intent declared (see F2); every non-fault "
+    "unknown state (unread, offline, or non-fault ACTION_UNKNOWN) still reads "
+    "rather than pulses.",
 ])
 
 group("K - PRESSING A CONTROL THAT KNOWS NOTHING   *** ADDED AND IMPLEMENTED 2026-11-27 ***")
@@ -376,6 +388,10 @@ for r in [
      "bridge - DoorStatus.label"),
     ("Closing...", "A pulse went out to close and the switch has not closed yet.",
      "bridge - DoorStatus.label"),
+    ("Moving...",
+     "A pulse went out from a stationary state whose last direction was unknown "
+     "(such as closeFailed), so the door is travelling in an unpromised direction.",
+     "bridge - DoorStatus.label"),
     ("Stopped partway", "A pulse interrupted a traverse.", "bridge - DoorStatus.label"),
     ("Not closed", "The switch says not closed and there is no history to infer more.",
      "bridge - DoorStatus.label"),
@@ -389,7 +405,7 @@ for r in [
     ("Open / Stop / Close / Press",
      "What the button itself says a press will do. Press whenever no promise can be made.",
      "bridge - DoorStatus.action_label"),
-    ("Already closed / Already opening / Already open / Already closing",
+    ("Already closed / Already opening / Already open / Already closing / Already moving",
      "The press declared a premise the bridge could see was wrong. Phrased as the "
      "correction rather than the state, because the point is that it is not what you thought.",
      "bridge - interruption message"),
@@ -464,17 +480,16 @@ for r in [
      "non-action row was consistent.",
      "SETTLED 2026-11-27: the correction stands. A fill error rather than a "
      "decision - the colour had been taken from the state at press time."),
-    (4, "SUPERSEDED 2026-11-27 - an unknown intent now reads, never pulses",
-     "First answer: after a failed close, or a stop with no known direction, the "
-     "button says Press and the client declares no intent - keep sending the pulse, "
-     "since the state WAS shown and the wall button is no better informed.",
-     "The owner overruled this directly: when the intent is unknown or unknowable, "
-     "the only acceptable press is a GET. IMPLEMENTED - see K1-K3, which this turned "
-     "out to be the same mechanism as. Pulses.intent() now returns null for "
-     "ACTION_UNKNOWN rather than passing the literal string through (which was also "
-     "a plain bug - the client was declaring the premise \"unknown\"), and Pulsing "
-     "reads instead of pulsing whenever intent is null, regardless of which of the "
-     "two situations produced it."),
+    (4, "NARROWED 2026-12-05 - non-fault unknown reads; a reported fault pulses (F2)",
+     "After a failed close, or a stop with no known direction, the button says "
+     "Press and the bridge offers ACTION_UNKNOWN. Routing ALL of those to GET "
+     "left closeFailed un-clearable from the app, because GET only re-read the "
+     "same closeFailed state forever.",
+     "SETTLED 2026-12-05: a non-fault unknown state (unread, unreachable, or "
+     "non-fault ACTION_UNKNOWN) reads and never pulses (J1, K1-K3). A reported "
+     "fault (closeFailed, red tile) pulses with no intent declared (F2): the "
+     "owner is acting on a red fault already on screen rather than pressing out "
+     "of habit, and the settle read flashes whichever state the door lands in."),
     (5, "RESOLVED - one attention beat, BLOCK_PRESS_ON_WARN",
      "A failure held the control for six seconds while a warning flashed for three.",
      "SETTLED 2026-11-27: the six-second hold is retired and everything uses the "

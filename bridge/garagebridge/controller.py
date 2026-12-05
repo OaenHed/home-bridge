@@ -286,6 +286,8 @@ class DoorController(GarageDoor):
     def _applicable_full_travel(self) -> float:
         if self._position is DoorPosition.CLOSING:
             return self._close_seconds
+        if self._position is DoorPosition.MOVING:
+            return max(self._open_seconds, self._close_seconds)
         return self._open_seconds
 
     def _predict_next_action(self) -> NextAction:
@@ -325,11 +327,16 @@ class DoorController(GarageDoor):
                 self._travelled = 0.0
             elif position is DoorPosition.OPEN:
                 self._travelled = 1.0
-            elif position in (DoorPosition.UNKNOWN, DoorPosition.NOT_CLOSED):
+            elif position in (
+                DoorPosition.UNKNOWN,
+                DoorPosition.NOT_CLOSED,
+                DoorPosition.MOVING,
+            ):
                 # Somewhere, and no honest way to say where - a close that
-                # never completed, or a door found open with no history.
-                # Guessing here is what would make the estimate confidently
-                # wrong rather than merely absent.
+                # never completed, a pulse from an unknown direction, or a
+                # door found open with no history. Guessing here is what
+                # would make the estimate confidently wrong rather than
+                # merely absent.
                 self._travelled = None
 
             self._begin_travel()
@@ -389,6 +396,16 @@ class DoorController(GarageDoor):
                 self._close_failed = True
                 self._log.warning("close did not complete")
                 self._move_to(DoorPosition.NOT_CLOSED, Direction.NONE)
+            return self.status
+
+        if self._position is DoorPosition.MOVING:
+            # Pulsed from a stationary state whose last direction was
+            # unknown (such as close_failed), and the switch is still not
+            # closed. Once the traverse has elapsed it has settled open
+            # (or bounced back there), so offer Close honestly without
+            # claiming a timed OPEN.
+            if elapsed >= self._travel_expected:
+                self._move_to(DoorPosition.NOT_CLOSED, Direction.UP)
             return self.status
 
         if self._position in (DoorPosition.CLOSED, DoorPosition.UNKNOWN):
@@ -632,6 +649,7 @@ class DoorController(GarageDoor):
             DoorPosition.OPENING: "Already opening",
             DoorPosition.OPEN: "Already open",
             DoorPosition.CLOSING: "Already closing",
+            DoorPosition.MOVING: "Already moving",
             DoorPosition.STOPPED: "Stopped partway",
             DoorPosition.NOT_CLOSED: "Already open",
             DoorPosition.UNKNOWN: "Position unknown",
@@ -662,8 +680,13 @@ class DoorController(GarageDoor):
             if self._direction is Direction.DOWN:
                 self._move_to(DoorPosition.OPENING, Direction.UP)
                 return
+            # Stationary, with no known last direction (for example after
+            # a close that did not complete). The pulse started the motor
+            # - we just cannot promise whether it went up or down.
+            self._move_to(DoorPosition.MOVING, Direction.NONE)
+            return
 
-        # No idea which way it went. Say so; the sensor may rescue us.
+        # No idea where it was before the pulse; the sensor may rescue us.
         self._move_to(DoorPosition.UNKNOWN, Direction.NONE)
 
     # Polling used to live here as run_polling. It moved to the service,

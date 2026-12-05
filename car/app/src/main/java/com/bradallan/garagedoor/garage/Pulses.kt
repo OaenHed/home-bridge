@@ -47,49 +47,52 @@ class Pulses(
     val asksOnReturn: Boolean
         get() = !assumeClosed
 
-    fun next(door: DoorStatus?): Pulse {
-        return Pulse(
-            intent = intent(door),
-            holdSeconds = holdSeconds,
-            openGuardSeconds = if (believedShut(door)) guardSeconds else 0.0
-        )
-    }
-
     /**
-     * What this button is currently OFFERING to do - straight from the
-     * door's own nextAction, which is to say the thing the tile is
-     * showing.
+     * What the next press should send, or null when this control has no
+     * business pulsing at all and must read instead.
      *
-     * That is the app's expectation, and the expectation is exactly what
-     * is worth checking: when it matches the real door the press behaves
-     * like the wall button always has, and only when it does not is the
-     * press held. So a door the app knows is open CLOSES ON ONE PRESS.
+     * Separating `null` (no pulse - ask first) from `Pulse(intent = null)`
+     * (pulse with no premise declared) is what lets a reported fault be
+     * cleared without reopening grey tiles to blind movement:
+     *
+     *   null                  knows nothing (unread without assumption,
+     *                         unreachable, or non-fault ACTION_UNKNOWN)
+     *                         -> GET first, never move the door (J1, K1)
+     *   Pulse(intent = null)  responding to a reported fault (closeFailed,
+     *                         red tile) -> pulse with no premise (F2)
      */
-    private fun intent(door: DoorStatus?): String? {
-        if (door != null) {
-            // A real reading. ACTION_UNKNOWN is the bridge declining to
-            // promise a direction - a stop with no known history, or a
-            // close that did not complete - and that is not a premise to
-            // declare, whatever this client's startup assumption says:
-            // assumeClosed is the guess for NOTHING read yet, not a
-            // reason to override what was just read. null here is what
-            // tells Pulsing to read rather than act.
-            return door.nextAction.takeIf { it != DoorStatus.ACTION_UNKNOWN }
+    fun next(door: DoorStatus?): Pulse? {
+        if (door == null) {
+            if (!assumeClosed) {
+                return null
+            }
+            return Pulse(
+                intent = DoorStatus.ACTION_OPEN,
+                holdSeconds = holdSeconds,
+                openGuardSeconds = guardSeconds
+            )
         }
-        // Nothing has been read at all. The assumption is what a cold
-        // start believes, and it is the only guess available.
-        return if (assumeClosed) DoorStatus.ACTION_OPEN else null
-    }
-
-    /**
-     * Only a door this client reads as shut asks for the guard.
-     *
-     * A door already stopped partway is off the floor and has no such
-     * problem - reversing it is not the hazard. The owner's instruction
-     * was "opening from a closed state", and this client's own view is
-     * what decides whether it asks.
-     */
-    private fun believedShut(door: DoorStatus?): Boolean {
-        return door?.isClosed ?: assumeClosed
+        if (!door.online) {
+            return null
+        }
+        if (door.nextAction != DoorStatus.ACTION_UNKNOWN) {
+            return Pulse(
+                intent = door.nextAction,
+                holdSeconds = holdSeconds,
+                openGuardSeconds = if (door.isClosed) guardSeconds else 0.0
+            )
+        }
+        if (door.closeFailed) {
+            // The fault is already shown in red on screen, so the owner
+            // is responding to it rather than acting out of habit, and a
+            // GET would only re-read closeFailed forever. Already off the
+            // floor, so no open guard applies.
+            return Pulse(
+                intent = null,
+                holdSeconds = holdSeconds,
+                openGuardSeconds = 0.0
+            )
+        }
+        return null
     }
 }

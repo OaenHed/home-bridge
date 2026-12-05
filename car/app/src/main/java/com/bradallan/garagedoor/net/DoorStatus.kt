@@ -47,6 +47,7 @@ data class DoorStatus(
         const val POSITION_STOPPED = "stopped"
         const val POSITION_OPENING = "opening"
         const val POSITION_CLOSING = "closing"
+        const val POSITION_MOVING = "moving"
 
         const val ACTION_OPEN = "open"
         const val ACTION_STOP = "stop"

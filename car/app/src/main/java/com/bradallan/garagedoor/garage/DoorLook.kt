@@ -187,8 +187,13 @@ class DoorLook {
             return R.color.polestar_warning
         }
         if (door.moving) {
-            // The colour it is heading TOWARD, not the one it is leaving.
-            return if (door.isOpening) R.color.polestar_accent else R.color.polestar_icon
+            // The colour it is heading TOWARD - or yellow when neither
+            // open nor closed was promised.
+            return when {
+                door.isOpening -> R.color.polestar_accent
+                door.isClosing -> R.color.polestar_icon
+                else -> R.color.polestar_warning
+            }
         }
         return if (door.isClosed) R.color.polestar_icon else R.color.polestar_accent
     }
@@ -198,7 +203,9 @@ class DoorLook {
             DoorStatus.ACTION_OPEN -> R.color.polestar_accent
             DoorStatus.ACTION_CLOSE -> R.color.polestar_icon
             DoorStatus.ACTION_STOP -> R.color.polestar_warning
-            else -> R.color.polestar_icon
+            // No direction promised - say so from the first frame rather
+            // than borrowing closed's white.
+            else -> R.color.polestar_warning
         }
     }
 }

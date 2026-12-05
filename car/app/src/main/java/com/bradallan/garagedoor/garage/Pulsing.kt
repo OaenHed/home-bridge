@@ -32,8 +32,11 @@ class Pulsing(
     private val opener: OpenerController,
     private val look: DoorLook,
     private val pulses: Pulses,
-    /** What this particular press is asking for. */
-    private val pulse: Pulse,
+    /**
+     * What this particular press is asking for, or null when nothing is
+     * known and the press must read instead.
+     */
+    private val pulse: Pulse?,
     /**
      * How long to flash after an interruption.
      *
@@ -51,7 +54,7 @@ class Pulsing(
      * are two halves of one window and must not be able to disagree
      * about whether it exists.
      */
-    private val guarded: Boolean = pulse.openGuardSeconds > 0.0
+    private val guarded: Boolean = (pulse?.openGuardSeconds ?: 0.0) > 0.0
 
     /**
      * Whether this routine is mid-flight, and the way to cut its waits
@@ -107,19 +110,13 @@ class Pulsing(
         }
         running = true
 
-        // No premise to declare means no business acting. A null intent
-        // happens in exactly two situations - nothing has ever been
-        // read and there is no startup assumption to fall back on, or
-        // the bridge itself declined to promise a direction (a stop
-        // with no known history, a close that did not complete) - and
-        // in both the control knows strictly less than the wall button
-        // does. The wall button is no help either, but it does not have
-        // the OPTION of asking first; this one does. A control never
-        // acts on something the user could not have anticipated, and a
-        // direction it cannot even guess at is the plainest case there is.
-        if (pulse.intent == null) {
-            return reading()
-        }
+        // No pulse to send means no business acting. That happens when
+        // nothing has been read without a startup assumption, when the
+        // opener is unreachable, or on a non-fault unknown state - and in
+        // each case the control reads rather than guesses (J1, K1). A
+        // reported fault (closeFailed) DOES carry a Pulse, with a null
+        // intent, so it runs through the normal pulse path below (F2).
+        val requested = pulse ?: return reading()
 
         // Grey from the FIRST frame when a guard is coming, not after
         // the reply lands. This client is the thing that asked for the
@@ -127,10 +124,10 @@ class Pulsing(
         // orange first, then greying half a second later, was the app
         // contradicting itself in front of the owner. It read as the
         // control having broken immediately after being pressed.
-        canvas.show(if (guarded) look.unavailable(null) else look.asking(pulse.intent))
+        canvas.show(if (guarded) look.unavailable(null) else look.asking(requested.intent))
 
-        return when (val reply = opener.pulse(pulse)) {
-            is Reply.Ok -> said(reply.value)
+        return when (val reply = opener.pulse(requested)) {
+            is Reply.Ok -> said(reply.value, requested)
             is Reply.Refused -> failed(reply.reason)
             is Reply.Unreachable -> failed(reply.reason)
         }
@@ -167,9 +164,9 @@ class Pulsing(
     /** Hand the screen over without drawing: our successor owns it. */
     private fun handedOver(): Press = this
 
-    private suspend fun said(said: Pulsed): Press {
+    private suspend fun said(said: Pulsed, requested: Pulse): Press {
         return when (said) {
-            is Pulsed.Moved -> travelled(said.door)
+            is Pulsed.Moved -> travelled(said.door, requested)
 
             is Pulsed.Interrupted -> {
                 // Flash first, then offer the way forward. The pause is
@@ -211,7 +208,7 @@ class Pulsing(
      * rather than by asking whether the controller applied it. Being
      * wrong there costs two seconds of a greyed tile and nothing else.
      */
-    private suspend fun travelled(door: DoorStatus): Press {
+    private suspend fun travelled(door: DoorStatus, requested: Pulse): Press {
         believed = door
         if (guarded) {
             // Already grey since the press - this redraw is a no-op the
@@ -222,7 +219,7 @@ class Pulsing(
             // looking like a control that died on being pressed. It is
             // the one thing the silent guard could not say.
             canvas.show(look.unavailable(door.label))
-            if (!pause((pulse.openGuardSeconds * MILLIS_PER_SECOND).toLong())) {
+            if (!pause((requested.openGuardSeconds * MILLIS_PER_SECOND).toLong())) {
                 return handedOver()
             }
         }
@@ -244,10 +241,12 @@ class Pulsing(
             is Reply.Ok -> {
                 believed = seen.value
                 val settled = look.showing(seen.value)
-                // They may not have been watching it fail. Anything the
-                // door reports that could not have been anticipated is
-                // announced before it settles.
-                if (seen.value.closeFailed && !announce(settled)) {
+                // They may not have been watching it fail, and an
+                // unpromised traverse had no expected landing at all.
+                // Anything the door reports that could not have been
+                // anticipated is announced before it settles.
+                val unexpected = seen.value.closeFailed || requested.intent == null
+                if (unexpected && !announce(settled)) {
                     return handedOver()
                 }
                 rest(settled, seen.value)

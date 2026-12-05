@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -344,6 +345,87 @@ class DoorExpectationTest {
         assertEquals("Close did not complete", canvas.last().caption)
     }
 
+    @Test
+    fun `F2 - pressing a failed close pulses with no premise, breathes yellow, and flashes where it landed`() =
+        runTest {
+            val canvas = Recorder()
+            val opener = Opener(
+                Reply.Ok(Pulsed.Moved(FakeBridge.moving())),
+                Reply.Ok(FakeBridge.closed())
+            )
+
+            var after: Press? = null
+            val run = launch {
+                after = pressing(opener, canvas, FakeBridge.closeFailed(), assumeClosed = false)
+                    .interrupt()
+            }
+            runCurrent()
+
+            val sent = opener.asked.single()
+            assertNull("no premise declared - responding to a red tile", sent.intent)
+            assertEquals("already off the floor, so no open guard", 0.0, sent.openGuardSeconds, 0.001)
+            assertEquals("no preliminary GET", 0, opener.looks)
+
+            assertEquals("yellow while moving in an unpromised direction", R.color.polestar_warning, canvas.last().colour)
+            assertEquals(Motion.BREATHING, canvas.last().motion)
+            assertEquals("Moving...", canvas.last().caption)
+            assertTrue("pressable so it can still be stopped", canvas.last().pressable)
+
+            // End of traverse: one settle read, announced because neither we
+            // nor the driver knew which way the opener would go.
+            advanceTimeBy(UP + SETTLE_MARGIN + 100)
+            runCurrent()
+            assertEquals(1, opener.looks)
+            assertEquals(R.color.polestar_icon, canvas.last().colour)
+            assertEquals(Motion.BLINKING, canvas.last().motion)
+            assertEquals("Closed", canvas.last().caption)
+
+            advanceTimeBy(BLOCK_PRESS_ON_WARN + 100)
+            runCurrent()
+            run.join()
+
+            assertEquals(R.color.polestar_icon, canvas.last().colour)
+            assertEquals(Motion.STEADY, canvas.last().motion)
+            assertEquals("Closed", canvas.last().caption)
+
+            // And the next press is no longer trapped in GET - it offers open.
+            opener.onPulse = Reply.Ok(Pulsed.Moved(FakeBridge.opening()))
+            opener.onLook = Reply.Ok(FakeBridge.open())
+            val nextRun = launch { after!!.interrupt() }
+            runCurrent()
+            assertEquals("open", opener.asked.last().intent)
+            advanceUntilIdle()
+            nextRun.join()
+        }
+
+    @Test
+    fun `F2 - when the unpromised pulse opens instead of closing, it flashes orange Not closed`() =
+        runTest {
+            val canvas = Recorder()
+            val opener = Opener(
+                Reply.Ok(Pulsed.Moved(FakeBridge.moving())),
+                Reply.Ok(FakeBridge.notClosed())
+            )
+
+            val run = launch {
+                pressing(opener, canvas, FakeBridge.closeFailed(), assumeClosed = false).interrupt()
+            }
+            advanceTimeBy(UP + SETTLE_MARGIN + 100)
+            runCurrent()
+
+            assertEquals(R.color.polestar_accent, canvas.last().colour)
+            assertEquals(Motion.BLINKING, canvas.last().motion)
+            assertEquals("Not closed", canvas.last().caption)
+
+            advanceTimeBy(BLOCK_PRESS_ON_WARN + 100)
+            runCurrent()
+            run.join()
+
+            assertEquals(R.color.polestar_accent, canvas.last().colour)
+            assertEquals(Motion.STEADY, canvas.last().motion)
+            assertEquals("Not closed", canvas.last().caption)
+        }
+
     // -- G: the opener is unreachable, but the bridge answers -------------
 
     @Test
@@ -439,20 +521,21 @@ class DoorExpectationTest {
     // -- J: a press that declares nothing ----------------------------------
 
     @Test
-    fun `J1 - superseded - a press with no premise now reads, see K1-K3`() = runTest {
-        // RESOLVED 2026-11-27, revising the earlier ruling on Decision
-        // #4. "The pulse still goes out" was the ORIGINAL answer; the
-        // owner then ruled that an unknown or unknowable intent must
-        // produce a GET, never a pulse. A control never acts on
-        // something the user could not have anticipated, and a
-        // direction it cannot even guess is the plainest instance of
-        // that - the wall button has no choice but to guess; this one
-        // does not have to.
+    fun `J1 - narrowed - a non-fault unknown action reads, never pulses`() = runTest {
+        // NARROWED 2026-12-05: closeFailed moved to F2 so a red fault tile
+        // can actually be cleared without walking out to the wall button.
+        // Every non-fault state with ACTION_UNKNOWN still reads rather than
+        // pulses (K1-K3).
         val canvas = Recorder()
         val opener = Opener(Reply.Ok(Pulsed.Moved(FakeBridge.opening())), Reply.Ok(FakeBridge.open()))
+        val nonFaultUnknown = FakeBridge.stopped().copy(
+            nextAction = DoorStatus.ACTION_UNKNOWN,
+            direction = "none",
+            actionLabel = "Press"
+        )
 
         val run = launch {
-            pressing(opener, canvas, FakeBridge.closeFailed(), assumeClosed = false).interrupt()
+            pressing(opener, canvas, nonFaultUnknown, assumeClosed = false).interrupt()
         }
         advanceUntilIdle()
         run.join()

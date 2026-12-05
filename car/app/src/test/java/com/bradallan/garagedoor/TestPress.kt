@@ -20,7 +20,7 @@ import com.bradallan.garagedoor.ui.Press
 fun garagePress(intent: String?): Press {
     // A shut door, which is the case that asks for everything - both the
     // attention beat and the guard off the floor.
-    val asked = Pulses(assumeClosed = true).next(null)
+    val asked = Pulses(assumeClosed = true).next(null)!!
     return Press(
         intent = intent,
         holdSeconds = asked.holdSeconds,

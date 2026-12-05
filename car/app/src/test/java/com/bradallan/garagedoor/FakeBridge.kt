@@ -84,6 +84,20 @@ class FakeBridge : GarageBridge {
         }
 
         /**
+         * Pulsed from a stationary state whose last direction was unknown
+         * (for example closeFailed). Moving, with neither open nor closed
+         * promised; pressing it stops it.
+         */
+        fun moving(): DoorStatus {
+            return DoorStatus(
+                position = "moving", moving = true, nextAction = "stop",
+                direction = "none", online = true, sensorClosed = false,
+                label = "Moving...", actionLabel = "Stop", canPress = true,
+                closeFailed = false, secondsInPosition = 0.0, travelSeconds = 12.0
+            )
+        }
+
+        /**
          * Interrupted mid-travel. [wasOpening] decides which way the next
          * press goes: the opener alternates, so a door stopped on the way
          * up closes next.

@@ -86,7 +86,7 @@ class PulsingTest {
         secondsInPosition = 0.0, travelSeconds = travel
     )
 
-    private fun pulsing(opener: Opener, pulse: Pulse, canvas: Canvas): Press {
+    private fun pulsing(opener: Opener, pulse: Pulse?, canvas: Canvas): Press {
         return Pulsing(canvas, opener, DoorLook(), Pulses(assumeClosed = true), pulse, FLASH)
     }
 
@@ -177,7 +177,7 @@ class PulsingTest {
 
         // The door is believed to be closing, so nothing is lifting off
         // the floor and the guard does not apply.
-        val pulse = Pulses(true).next(door("closing", true, "stop"))
+        val pulse = Pulses(true).next(door("closing", true, "stop"))!!
         assertEquals(0.0, pulse.openGuardSeconds, 0.001)
 
         val run = launch { pulsing(opener, pulse, canvas).interrupt() }
