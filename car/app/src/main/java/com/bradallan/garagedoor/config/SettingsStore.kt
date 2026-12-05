@@ -17,12 +17,32 @@ import android.content.SharedPreferences
  * opens one garage door on one home network - but it is the reason the
  * bridge token is worth rotating, not a secret worth reusing anywhere else.
  */
-class SettingsStore(context: Context) {
+/**
+ * Somewhere values are kept under a key. Four calls, and no more.
+ *
+ * It exists so the configuration can be exercised without an Android
+ * runtime. SharedPreferences needs one; the rules worth testing do not -
+ * what a catalogue does with a failed refresh (nothing, on purpose), or
+ * whether a typed address is visible to the button that depends on it.
+ *
+ * Widened from strings alone when the settings themselves started
+ * taking it: a toggle is as much a stored value as an address, and an
+ * interface that stopped short of flags would have forced half the
+ * configuration to keep depending on Android for no reason.
+ */
+interface Preferences {
+    fun text(key: String, fallback: String): String
+    fun putText(key: String, value: String)
+    fun flag(key: String, fallback: Boolean): Boolean
+    fun putFlag(key: String, value: Boolean)
+}
+
+class SettingsStore(context: Context) : Preferences {
 
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
-    fun text(key: String, fallback: String): String {
+    override fun text(key: String, fallback: String): String {
         val stored = prefs.getString(key, null)
         if (stored.isNullOrBlank()) {
             return fallback
@@ -30,15 +50,15 @@ class SettingsStore(context: Context) {
         return stored
     }
 
-    fun putText(key: String, value: String) {
+    override fun putText(key: String, value: String) {
         prefs.edit().putString(key, value).apply()
     }
 
-    fun flag(key: String, fallback: Boolean): Boolean {
+    override fun flag(key: String, fallback: Boolean): Boolean {
         return prefs.getBoolean(key, fallback)
     }
 
-    fun putFlag(key: String, value: Boolean) {
+    override fun putFlag(key: String, value: Boolean) {
         prefs.edit().putBoolean(key, value).apply()
     }
 

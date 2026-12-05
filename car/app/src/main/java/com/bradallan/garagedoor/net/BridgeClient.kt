@@ -94,7 +94,7 @@ class BridgeClient(
     private val token: () -> String,
     private val http: OkHttpClient = defaultHttpClient(),
     private val json: Json = Json { ignoreUnknownKeys = true }
-) : GarageBridge {
+) : GarageBridge, DeviceDirectory {
 
     constructor(baseUrl: String, token: String) : this({ splitAddresses(baseUrl) }, { token })
 
@@ -109,10 +109,70 @@ class BridgeClient(
     @Volatile
     private var lastGood: String? = null
 
-    override suspend fun readDoor(): BridgeResult = send("/api/door", post = false)
+    override suspend fun readDoor(deviceId: String): BridgeResult =
+        send(BridgeRoutes.door(deviceId), post = false)
 
-    override suspend fun press(press: Press?): BridgeResult =
-        send("/api/door/press", post = true, press = press)
+    override suspend fun press(deviceId: String, press: Press?): BridgeResult =
+        send(BridgeRoutes.press(deviceId), post = true, press = press)
+
+    /**
+     * What the bridge controls, over whichever address answers.
+     *
+     * The same address ordering as everything else - that is the reason
+     * this lives on the client rather than in a class of its own. The
+     * PARSING has nothing in common with a press, so it does not go
+     * through send(): a listing has no door in it and squashing the two
+     * would mean a result type that is sometimes a door and sometimes a
+     * list, which is how a sealed type stops being worth having.
+     */
+    override suspend fun list(): DirectoryResult {
+        val available = endpoints()
+        if (available.isEmpty()) {
+            return DirectoryResult.Unreachable("No garage address configured")
+        }
+        var lastFailure: DirectoryResult = DirectoryResult.Unreachable(CANNOT_REACH)
+        for (base in ordered(available)) {
+            val result = asking(base)
+            if (result !is DirectoryResult.Unreachable) {
+                lastGood = base
+                return result
+            }
+            lastFailure = result
+        }
+        lastGood = null
+        return lastFailure
+    }
+
+    private suspend fun asking(base: String): DirectoryResult =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(base + BridgeRoutes.DEVICES)
+                .header("Authorization", "Bearer " + token())
+                .get()
+                .build()
+            try {
+                http.newCall(request).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    when (response.code) {
+                        200 -> DirectoryResult.Ok(
+                            json.decodeFromString<DeviceListing>(body).devices
+                        )
+                        401, 403 -> DirectoryResult.Refused(
+                            "Bridge rejected this app's token"
+                        )
+                        else -> DirectoryResult.Unreachable(
+                            "Bridge returned " + response.code
+                        )
+                    }
+                }
+            } catch (error: IOException) {
+                Log.w(TAG, "no answer from " + base, error)
+                DirectoryResult.Unreachable(CANNOT_REACH)
+            } catch (error: Exception) {
+                Log.w(TAG, "unreadable device list from " + base, error)
+                DirectoryResult.Unreachable("Unexpected reply from the garage")
+            }
+        }
 
     private suspend fun send(
         path: String,

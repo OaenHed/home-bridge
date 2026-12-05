@@ -43,6 +43,11 @@
   section { background: var(--tile); border-radius: 6px; padding: 20px; margin-bottom: 16px; }
   h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .08em;
        color: var(--dim); margin: 0 0 14px; font-weight: 500; }
+  /* What a dialog is called, as opposed to the sections inside it. Two
+     levels, two styles - the same uppercase grey for both left the
+     title reading as just another heading. */
+  h2.dialog-title { font-size: 18px; text-transform: none; letter-spacing: 0;
+                    color: var(--text); margin: 0 0 18px; }
   input {
     width: 100%; padding: 12px; border-radius: 4px; font-size: 16px;
     background: #0F1113; color: var(--text); border: 1px solid #2A2D30;
@@ -53,9 +58,31 @@
   }
   button.quiet { background: #2A2D30; color: var(--text); }
   button:disabled { opacity: .4; cursor: default; }
+  /* A disabled box has to LOOK disabled. Setting colour and background
+     explicitly on `input` overrode what the browser would have dimmed
+     for us, so these boxes drew at full strength and read as empty
+     editable fields - an invitation to type into something that cannot
+     be typed into. */
+  input:disabled {
+    background: #141618; color: var(--dim); border-color: #202326;
+    cursor: default;
+  }
+  /* Bright enough to read as a value that is set. A disabled box's
+     placeholder is doing a different job here than ghost text in an
+     empty one: it says "there is a secret in here", so fading it to
+     near-invisible would say the opposite. */
+  input:disabled::placeholder { color: var(--dim); letter-spacing: .12em; }
+  .field:has(input:disabled) > span { color: #6A6A6C; }
   .row { display: flex; gap: 12px; align-items: center; }
   table { width: 100%; border-collapse: collapse; }
-  td { padding: 10px 0; border-top: 1px solid #222528; vertical-align: top; }
+  /* Middle, everywhere. Every row on this page is a label on the left
+     and something to read or press on the right, and top-aligning put
+     each value level with the FIRST line of a two-line cell - so a
+     state sat beside a device's name instead of beside the button that
+     removes it, and a field label beside the top edge of its own input.
+     The left cells that are genuinely tall do their own centring (see
+     .with-glyph), so nothing here depends on the old default. */
+  td { padding: 10px 0; border-top: 1px solid #222528; vertical-align: middle; }
   tr:first-child td { border-top: 0; }
   .label { font-weight: 500; }
   .meta { color: var(--dim); font-size: 13px; }
@@ -67,6 +94,18 @@
   .event .glyph { width: 22px; height: 22px; flex: 0 0 22px; }
   .with-glyph { display: flex; gap: 14px; align-items: center; }
   .hidden { display: none; }
+  /* A heading inside the table rather than a section of its own, so the
+     columns still line up across two families - a door's state and a
+     lock's would otherwise sit in different places down the page. */
+  tr.group td {
+    padding: 18px 0 6px; border-top: 0;
+    font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--dim);
+  }
+  tr.group:first-child td { padding-top: 0; }
+  /* The heading is already the separator; a rule under it as well draws
+     a line immediately below a line. */
+  tr.group + tr td { border-top: 0; }
   tr.pick { cursor: pointer; }
   tr.pick:hover td { background: #1C1F22; }
   tr.chosen td { background: #1C1F22; }
@@ -83,6 +122,100 @@
                    margin-top: 14px; font-size: 14px; color: var(--dim); }
   label.remember input { width: auto; }
   .hint { cursor: help; border-bottom: 1px dotted var(--dim); }
+  /* A section heading that carries an action. The action sits at the far
+     end of the heading rather than under the list, so it reads as
+     belonging to the section and not to the last row in it. */
+  h2.acting { display: flex; justify-content: space-between; align-items: center; }
+  /* The same button as Save, sized for a glyph instead of a word. An
+     action the page wants you to find should not be the one control on
+     it drawn in the colour of disabled text. */
+  button.icon { color: #000; padding: 7px 10px; line-height: 0; }
+  /* An icon on the accent button is black against orange; on a quiet one
+     it has to be the text colour, or it is a black glyph on dark grey.
+     Later in the file than .icon on purpose - same specificity. */
+  button.icon.quiet { color: var(--text); }
+  select {
+    width: 100%; padding: 12px; border-radius: 4px; font-size: 16px;
+    background: #0F1113; color: var(--text); border: 1px solid #2A2D30;
+  }
+  dialog {
+    background: var(--tile); color: var(--text); border: 1px solid #2A2D30;
+    border-radius: 6px; padding: 20px; width: min(520px, 92vw);
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, .6); }
+  /* BLOCK. A label is inline by default, and margin-bottom on an inline
+     element is ignored - which is why nothing under one of these would
+     ever move, however the number was changed. Everything inside is
+     already block-level; the label itself was not. */
+  .field { display: block; margin-bottom: 12px; }
+  .field > span { display: block; font-size: 13px; color: var(--dim);
+                  margin-bottom: 4px; }
+  /* So the dotted "there is more to this" underline hugs the words
+     rather than running the width of the dialog. */
+  .field > span.hint { display: inline-block; }
+  /* The box that was refused, marked where the answer has to change.
+     One message beside one field beats a sentence about the form. */
+  .field.wrong input, .field.wrong select { border-color: var(--fault); }
+  .field .why { color: var(--fault); font-size: 13px; margin-top: 4px; }
+  .field.check { display: flex; gap: 10px; align-items: center; }
+  .field.check > span { margin: 0; }
+  .field.check input { width: auto; }
+  .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+  /* The search is its own step, not a trailer on the Model dropdown. */
+  #probeBlock { margin: 18px 0 4px; }
+  /* What the search turned up. Always a list, even at one entry: a house
+     with two doors and only one answering is the case that matters, and
+     a list is what makes the absence visible. */
+  #foundList { margin: 14px 0 4px; }
+  /* One option in a group. The whole row is the control - clicking it
+     picks that device and unpicks the others - so there is no button
+     per row to aim at and no hidden click target either. */
+  .candidate { display: flex; justify-content: space-between;
+               align-items: center; gap: 12px;
+               padding: 12px; border: 1px solid #2A2D30; border-radius: 4px;
+               margin-bottom: 8px; cursor: pointer; }
+  .candidate:hover { border-color: #3A3E42; background: #1C1F22; }
+  .candidate.chosen { border-color: var(--accent); background: #1C1F22; }
+  /* Not an option: it answered, but would not identify itself. Left in
+     the list because its absence would be the louder lie. */
+  .candidate.locked { cursor: default; opacity: .5; }
+  .candidate.locked:hover { border-color: #2A2D30; background: none; }
+  .candidate .label { font-variant-numeric: tabular-nums; }
+  /* Actions that belong to the box above them: tucked up against it,
+     side by side, and clear of whatever follows. Stacked full-width
+     they read as a dropdown menu hanging off the input. */
+  .row.beneath { gap: 8px; flex-wrap: wrap; }
+  /* A second heading inside a dialog needs air above it; the first one
+     is already against the top edge. */
+  h2.second { margin-top: 24px; }
+  /* The credentials a fetch needs, revealed only when asked for. A
+     password box standing open on a page nobody asked to log in on is
+     its own kind of alarming. */
+  .getter { border: 1px solid #2A2D30; border-radius: 4px; padding: 12px;
+            margin: 10px 0 2px; }
+  .getter .actions { margin-top: 10px; }
+  .getter .why { color: var(--fault); font-size: 13px; margin-top: 8px; }
+  /* Busy, wherever something is being waited for. */
+  .spinner { display: inline-block; width: 12px; height: 12px; margin-right: 8px;
+             border: 2px solid #2A2D30; border-top-color: var(--accent);
+             border-radius: 50%; vertical-align: -2px;
+             animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .tag { font-size: 12px; white-space: nowrap; border: 1px solid #2A2D30;
+         border-radius: 3px; padding: 2px 7px; color: var(--dim); }
+  .tag.unsure { color: var(--warn); border-color: var(--warn); }
+  /* The state and the button that removes the thing it describes, kept
+     apart. Adjacent they read as one control, and "Closed" sitting
+     against "Remove" invites the wrong click. */
+  td.state-cell { text-align: right; white-space: nowrap; }
+  /* nowrap, because width:1% shrinks this cell to its contents and a
+     second button in it wrapped onto a line of its own - landing on top
+     of the first, since the row's height is set by the name beside it.
+     The cell keeps the buttons on one line and the row grows instead. */
+  td.act {
+    text-align: right; width: 1%; padding-left: 18px; white-space: nowrap;
+  }
+  td.act button + button { margin-left: 8px; }
 </style>
 </head>
 <body>
@@ -138,10 +271,92 @@ string is used as the enrolment phrase when adding a device.">What is this?</spa
   </section>
 
   <section id="home" class="hidden">
-    <h2>Devices</h2>
+    <h2 class="acting">Devices
+      <!-- Icon only, with a tooltip. A labelled button here would put a
+           permanent word beside a heading that already says what the
+           section is. -->
+      <button id="addDevice" class="icon" title="Add a device">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M12 5 V19 M5 12 H19"/>
+        </svg>
+      </button>
+    </h2>
     <table id="homeTable"></table>
     <div class="msg" id="homeMsg"></div>
   </section>
+
+  <!-- What can be added is asked for, never listed here. The three
+       dropdowns are filled from /api/device-types, which is assembled
+       from the drivers the bridge actually has - so this page cannot
+       offer something nothing can build, and gains a new product
+       without an edit. -->
+  <dialog id="addDialog">
+    <h2 class="dialog-title">Add a device</h2>
+    <form id="addForm" method="dialog">
+      <label class="field"><span>Type</span>
+        <select id="pickFamily"></select>
+      </label>
+      <label class="field"><span>Make</span>
+        <select id="pickMaker"></select>
+      </label>
+      <label class="field"><span>Model</span>
+        <select id="pickModel"></select>
+      </label>
+      <!-- Searching comes before the questions, because what it finds
+           answers several of them. A model that cannot be searched for
+           shows where its answers come from instead - see probeable. -->
+      <div id="probeBlock" class="hidden">
+        <button type="button" class="quiet" id="findDevices">Find devices</button>
+      </div>
+
+      <div id="modelFields"></div>
+      <div class="msg bad" id="addMsg"></div>
+      <div class="actions">
+        <button type="button" class="quiet" id="cancelAdd">Cancel</button>
+        <button type="button" id="saveDevice">Add</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Changing a device already in service. Only what an owner is
+       entitled to change is in here, and the bridge decides which
+       fields those are - see DeviceDriver.editable. A name is a label,
+       so renaming one moves nothing: the id it is keyed by stays. -->
+  <dialog id="editDialog">
+    <h2 class="dialog-title" id="editTitle">Edit</h2>
+    <form id="editForm" method="dialog">
+      <div id="editFields"></div>
+      <div class="msg bad" id="editMsg"></div>
+      <div class="actions">
+        <button type="button" class="quiet" id="cancelEdit">Cancel</button>
+        <button type="button" id="saveEdit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- The search, in front of the form rather than inside it. What it
+       finds is a decision, and a list that pushed the questions below
+       it down the page would be read as part of them.
+
+       The credential lives in here because the list is what needs it: a
+       device answers a search without one, so the entries appear - they
+       just cannot be chosen until there is a key to identify them with.
+       Typing it searches again, which is what turns "something is here"
+       into the doors it drives. -->
+  <dialog id="foundDialog">
+    <h2 class="dialog-title" id="scanTitle">Scan</h2>
+    <div id="probeAsk"></div>
+    <h2 class="second">Devices found</h2>
+    <div id="foundList"></div>
+    <div class="actions">
+      <button type="button" class="quiet" id="closeFound">Close</button>
+      <!-- Select, not Save. Nothing is saved here: it picks one of the
+           devices found and fills the form behind this dialog, which is
+           where Add still has to be pressed. -->
+      <button type="button" id="saveFound" disabled>Select</button>
+    </div>
+  </dialog>
 
   <section id="devices" class="hidden">
     <h2>What has access</h2>
@@ -149,14 +364,18 @@ string is used as the enrolment phrase when adding a device.">What is this?</spa
     <div class="msg" id="deviceMsg"></div>
   </section>
   <section id="remote" class="hidden">
-    <h2>Remote access</h2>
+    <!-- The one thing on this page that cannot be done FROM this page -
+         it happens on a router - so the instructions live in a tooltip
+         rather than as a paragraph nobody rereads after the first time.
+         Filled in by loadRemote, which knows the real numbers. -->
+    <h2><span class="hint" id="portalHelp">Client portal</span></h2>
     <table>
       <tr>
         <td>External address</td>
         <td id="remoteIp">-</td>
       </tr>
       <tr>
-        <td>Port</td>
+        <td>External port</td>
         <td>
           <input id="remotePort" type="number" min="1" max="65535" style="width:6em">
           <button id="saveRemotePort">Save</button>
@@ -255,7 +474,7 @@ function describe(device) {
 }
 
 async function loadDevices() {
-  const data = await api("/api/devices");
+  const data = await api("/api/clients");
   const live = data.devices.filter((d) => !d.revoked);
   el("deviceTable").innerHTML = live.map(describe).join("")
     || '<tr><td class="meta">No devices enrolled.</td></tr>';
@@ -263,7 +482,7 @@ async function loadDevices() {
     button.onclick = async () => {
       button.disabled = true;
       try {
-        await api("/api/devices/" + button.dataset.revoke, { method: "DELETE" });
+        await api("/api/clients/" + button.dataset.revoke, { method: "DELETE" });
         await loadDevices();
       } catch (error) {
         el("deviceMsg").textContent = error.message;
@@ -316,6 +535,731 @@ function tone(device) {
   return "var(--accent)";
 }
 
+// -- adding a device ------------------------------------------------------
+//
+// Everything about what a device needs comes from the bridge. This code
+// knows there are three dropdowns and that a model carries fields; it
+// does not know what a garage door is, what Meross is, or that a device
+// key exists. That is the whole point - the next product is a driver and
+// no change here.
+
+let offered = null;   // the answer to /api/device-types, held for the tab
+
+function chosenFamily() {
+  return (offered || []).find((f) => f.family === el("pickFamily").value);
+}
+function chosenMaker() {
+  const family = chosenFamily();
+  return family && family.manufacturers.find(
+    (m) => m.name === el("pickMaker").value);
+}
+function chosenModel() {
+  const maker = chosenMaker();
+  return maker && maker.models.find((m) => m.model === el("pickModel").value);
+}
+
+function fillSelect(select, entries, valueOf, labelOf) {
+  // Nothing is chosen for you. A dropdown that opens on the first entry
+  // has answered a question nobody was asked, and with one type and one
+  // make in the list it would read as settled when it was only
+  // defaulted - so a model would be half-picked before anybody looked.
+  select.innerHTML = '<option value="">Select ...</option>' + entries.map(
+    (entry) => `<option value="${valueOf(entry)}">${labelOf(entry)}</option>`
+  ).join("");
+}
+
+function cascade(level) {
+  // Each dropdown refills the ones below it, because a make belongs to a
+  // type and a model to a make. Left alone, the page could show a model
+  // beside a manufacturer that does not make it.
+  if (level <= 1) {
+    const family = chosenFamily();
+    fillSelect(el("pickMaker"), family ? family.manufacturers : [],
+               (m) => m.name, (m) => m.name);
+  }
+  if (level <= 2) {
+    const maker = chosenMaker();
+    fillSelect(el("pickModel"), maker ? maker.models : [],
+               (m) => m.model, (m) => m.label);
+  }
+  renderFields();
+}
+
+function fieldControl(field) {
+  // Discovered fields are DISABLED, not merely readonly. A readonly box
+  // still draws at full strength and reads as an empty editable field,
+  // which is an invitation to type into something that will be
+  // overwritten by the next search.
+  const locked = field.discovered ? " disabled" : "";
+  // EVERY box starts empty. This is a device nobody has seen yet, so the
+  // page has nothing true to say about it - and a box holding a value
+  // somebody did not type is an answer that looks checked.
+  //
+  // Defaults are not shown and not sent. Where the bridge genuinely owns
+  // an answer - a channel number that is a property of the model just
+  // picked, its own grace period - it fills that in when the box comes
+  // back empty, server-side, without ever having claimed it on screen.
+  const required = field.required ? " required" : "";
+  const place = field.placeholder
+    ? ` placeholder="${field.placeholder}"` : "";
+  if (field.kind === "boolean") {
+    return `<input type="checkbox" data-field="${field.name}"${locked}>`;
+  }
+  if (field.kind === "number" || field.kind === "integer") {
+    const step = field.kind === "integer" ? "1" : "any";
+    return `<input type="number" step="${step}" data-field="${field.name}"` +
+           `${place}${required}${locked}>`;
+  }
+  // A secret is a password box AND is never sent back by the bridge, so
+  // there is nothing here to read even when editing later.
+  const type = field.kind === "secret" ? "password" : "text";
+  return `<input type="${type}" data-field="${field.name}"` +
+         `${place}${required}${locked}>`;
+}
+
+let candidates = [];   // what the last search turned up, for the clicks
+
+function renderProbe() {
+  // Three states, and they are not interchangeable. A model that can be
+  // searched for gets a button; one that cannot gets the reason and
+  // where its answers come from instead. Offering a button that cannot
+  // answer leaves somebody deciding whether their device is broken.
+  const model = chosenModel();
+  candidates = [];
+  el("probeBlock").classList.toggle("hidden", !model);
+  if (!model) { return; }
+  // A model that cannot be searched for simply has no button. The
+  // advice that used to sit here in prose is still on the driver and
+  // still answers the 409, but a paragraph of it parked above the form
+  // forever is the clutter this page keeps refusing to carry - where a
+  // value comes from is what each field's own tooltip says.
+  el("findDevices").classList.toggle("hidden", !model.probeable);
+  // What is being searched for, in the terms already settled by the
+  // dropdowns: "Meross MSG100 Scan". Taken from them rather than
+  // written down, so it is right for a product nobody has added yet.
+  const maker = chosenMaker();
+  el("scanTitle").textContent =
+    [maker && maker.name, model.label, "Scan"].filter(Boolean).join(" ");
+}
+
+function probeFields() {
+  const model = chosenModel();
+  return model ? model.fields.filter((field) => field.neededToProbe) : [];
+}
+
+// Typed ONCE for the whole list. A Meross key belongs to an ACCOUNT, not
+// to a device - every opener paired on that account verifies the same
+// string - so a box per row would be the same thing typed N times.
+//
+// It is still not assumed to cover everything found: each device is
+// asked with it and answers for itself. Anything on another account
+// stays unconfirmed with the box still there, so a second key can be
+// tried without undoing the first.
+let probeAnswers = {};
+// Set when somebody chooses the key this bridge already holds. Sent as
+// a flag; the value is filled in on the server and never comes here.
+let reusingKnown = false;
+
+function renderProbeAsk() {
+  el("probeAsk").innerHTML = probeFields().map((field) => {
+    const type = field.kind === "secret" ? "password" : "text";
+    const label = field.help
+      ? `<span class="hint" title="${field.help}">${field.label}</span>`
+      : `<span>${field.label}</span>`;
+    // Already known to the bridge from a device it is driving - an
+    // account key is shared by every opener on that account. Offered as
+    // a button rather than a filled box, because the value itself stays
+    // on the bridge and is never sent here.
+    const known = (chosenModel().knownFields || []).includes(field.name);
+    const reuse = known && !probeAnswers[field.name] ? `
+      <button type="button" class="quiet" data-reuse="${field.name}"
+        title="Use the ${field.label.toLowerCase()} this bridge already has
+from a device it is driving">Use saved</button>` : "";
+
+    // A field may know how to GET its own value rather than be told it.
+    // The page renders the button and whatever inputs the bridge named,
+    // and knows what none of them mean - see FieldFetch.
+    //
+    // Two pieces, built separately: the button belongs in the row under
+    // the box, and the panel it reveals belongs below that row.
+    const fetchButton = field.fetch ? `
+      <button type="button" class="quiet" data-fetch="${field.name}"
+        title="${field.fetch.title || ""}">${field.fetch.label}</button>` : "";
+    const fetchPanel = field.fetch ? `
+      <div class="getter hidden" data-getter="${field.name}">
+        ${field.fetch.inputs.map((input) => `
+          <label class="field">${input.help
+            ? `<span class="hint" title="${input.help}">${input.label}</span>`
+            : `<span>${input.label}</span>`}
+            <input type="${input.kind === "secret" ? "password" : "text"}"
+                   data-get="${input.name}"></label>`).join("")}
+        <div class="actions">
+          <button type="button" data-go="${field.name}">${field.fetch.label}</button>
+        </div>
+      </div>` : "";
+
+    return `<label class="field">${label}<input type="${type}"
+      data-ask="${field.name}" value="${probeAnswers[field.name] || ""}"></label>
+      <div class="row beneath">${reuse}${fetchButton}</div>
+      ${fetchPanel}`;
+  }).join("");
+
+  el("probeAsk").querySelectorAll("[data-ask]").forEach((input) => {
+    input.onchange = () => {
+      // Kept here and copied into the form behind this dialog, where it
+      // is a password box like any other. Typing it is the one path by
+      // which it is in the page at all.
+      probeAnswers[input.dataset.ask] = input.value;
+      settleProbeFields();
+      askAgain();
+    };
+  });
+
+  // Revealed rather than shown: a password box standing open on a page
+  // nobody asked to log in on is its own kind of alarming.
+  el("probeAsk").querySelectorAll("[data-fetch]").forEach((button) => {
+    button.onclick = () => {
+      const box = el("probeAsk").querySelector(
+        `[data-getter="${button.dataset.fetch}"]`);
+      box.classList.toggle("hidden");
+      button.classList.toggle("hidden");
+      const first = box.querySelector("[data-get]");
+      if (first) { first.focus(); }
+    };
+  });
+
+  el("probeAsk").querySelectorAll("[data-go]").forEach((button) => {
+    button.onclick = () => runFetch(button.dataset.go, button);
+  });
+
+  // Reusing is a flag on the search, not a value fetched into the page.
+  // The bridge fills it in on the way through, so a key it was given
+  // once is not handed back out to be handed back in.
+  el("probeAsk").querySelectorAll("[data-reuse]").forEach((button) => {
+    button.onclick = () => {
+      reusingKnown = true;
+      button.disabled = true;
+      button.textContent = "Using saved key";
+      settleProbeFields();
+      askAgain();
+    };
+  });
+}
+
+async function runFetch(name, button) {
+  const field = probeFields().find((candidate) => candidate.name === name);
+  const box = el("probeAsk").querySelector(`[data-getter="${name}"]`);
+  const asked = { action: field.fetch.action };
+  box.querySelectorAll("[data-get]").forEach((input) => {
+    asked[input.dataset.get] = input.value;
+  });
+
+  const model = chosenModel();
+  button.disabled = true;
+  const said = button.textContent;
+  button.textContent = "Signing in...";
+  try {
+    // Raw, not api(): that helper flattens everything to "Bridge
+    // returned 502", and the whole value of this failing is the
+    // sentence the driver sent back about why.
+    const response = await fetch(
+      "/api/device-types/" + encodeURIComponent(model.model) + "/fetch",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json",
+                   "X-Enrolment-Phrase": phrase },
+        body: JSON.stringify(asked),
+      });
+    const answer = await response.json();
+    if (!response.ok) {
+      throw new Error(typeof answer.detail === "string"
+        ? answer.detail : "That did not work.");
+    }
+    // Whatever came back fills its boxes, and the credentials that got
+    // it are dropped with the markup that held them.
+    Object.entries(answer.values).forEach(([filled, value]) => {
+      probeAnswers[filled] = value;
+    });
+    renderProbeAsk();
+    askAgain();
+  } catch (error) {
+    const why = box.querySelector(".why") || (() => {
+      const made = document.createElement("div");
+      made.className = "why";
+      box.appendChild(made);
+      return made;
+    })();
+    why.textContent = error.message;
+    button.disabled = false;
+    button.textContent = said;
+  }
+}
+
+function stillNeeded() {
+  return probeFields().filter(
+    (field) => !String(probeAnswers[field.name] || "").trim());
+}
+
+function busy(where, saying) {
+  el(where).innerHTML =
+    `<div class="meta"><span class="spinner"></span>${saying}</div>`;
+}
+
+function probeFor(extra) {
+  const model = chosenModel();
+  return api("/api/device-types/" + encodeURIComponent(model.model) + "/probe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(Object.assign(
+      {}, submitted(), reusingKnown ? { reuse: true } : {}, extra)),
+  });
+}
+
+async function findDevices() {
+  const model = chosenModel();
+  if (!model) { return; }
+  const button = el("findDevices");
+  button.disabled = true;
+  el("addMsg").textContent = "";
+  probeAnswers = {};
+  reusingKnown = false;
+  candidates = [];
+  settleProbeFields();
+  // Opened and showing its state BEFORE the search, which takes a few
+  // seconds: the subnet is swept and every neighbour asked. A dialog
+  // that appeared only once there was an answer would look like a
+  // button that did nothing.
+  renderProbeAsk();
+  busy("foundList", "Searching the network...");
+  if (!el("foundDialog").open) { el("foundDialog").showModal(); }
+  try {
+    const answer = await probeFor({});
+    candidates = answer.found;
+    // Why nothing answered, if the driver has something to say about
+    // it. Kept beside the result rather than rendered from here: a LAN
+    // protocol and a cloud one fail for different reasons.
+    emptyHint = answer.hint || "";
+    renderFound();
+  } catch (error) {
+    el("foundList").innerHTML = "";
+    el("addMsg").textContent = error.message;
+    el("foundDialog").close();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function askAgain() {
+  // Every device that has not identified itself yet, asked again with
+  // the key just entered. Only those: one that already answered has
+  // nothing more to say, and re-asking would risk replacing an entry
+  // confirmed by one account's key using another's.
+  const waiting = [...new Set(candidates
+    .filter((found) => !found.confirmed)
+    .map((found) => found.values.host))];
+  if (!waiting.length) { return; }
+
+  waiting.forEach((host) => {
+    const at = candidates.findIndex((found) => found.values.host === host);
+    // The spinner replaces whatever was on the right of that row - the
+    // tag or the button - so the busy state is where the answer will be.
+    // The spinner takes the place of whatever that row says on its
+    // right, so the waiting happens where the answer will appear.
+    const rows = el("foundList").querySelectorAll(".candidate");
+    const right = rows[at] && rows[at].lastElementChild;
+    if (right) { right.innerHTML = '<span class="spinner"></span>'; }
+  });
+
+  // Gathered first and spliced once. Each answer rewrites part of the
+  // list, and letting them do that as they arrive would have two
+  // rewrites racing over the same array.
+  const answers = await Promise.all(waiting.map((host) =>
+    probeFor(Object.assign({ host: host }, probeAnswers))
+      .then((answer) => [host, answer.found])
+      .catch(() => [host, null])));
+
+  const replacements = new Map();
+  answers.forEach(([host, found]) => {
+    if (!found) { return; }
+    // The key that worked is stamped onto the entry here rather than
+    // echoed back by the bridge: it came from this page, and a secret
+    // that round-trips is one more place it can be read from. It also
+    // means a device confirmed by one key keeps it when another is
+    // tried for somebody else's account.
+    replacements.set(host, found.map((entry) => Object.assign({}, entry, {
+      values: Object.assign({}, entry.values,
+        entry.confirmed ? probeAnswers : {}),
+    })));
+  });
+
+  const rebuilt = [];
+  const done = new Set();
+  candidates.forEach((found) => {
+    const host = found.values.host;
+    if (!replacements.has(host)) { rebuilt.push(found); return; }
+    if (done.has(host)) { return; }
+    done.add(host);
+    replacements.get(host).forEach((entry) => rebuilt.push(entry));
+  });
+  candidates = rebuilt;
+  renderFound();
+}
+
+// Which row is picked. One at a time, like a radio group - the rows
+// ARE the control, and Save is what acts on the one that is chosen.
+let chosen = -1;
+// What the bridge said about a search that found nothing. Blank unless
+// it had something useful to add.
+let emptyHint = "";
+
+function renderFound() {
+  const box = el("foundList");
+  chosen = -1;
+  el("saveFound").disabled = true;
+
+  if (!candidates.length) {
+    // Names what was looked for. "Nothing answered" invites a hunt
+    // through the network; "no MSG100 answered" says what was asked.
+    const model = chosenModel();
+    const maker = chosenMaker();
+    box.innerHTML = `<div class="meta">No ${maker ? maker.name + " " : ""}${
+      model ? model.label : "device"} answered on this network.
+      ${emptyHint}</div>`;
+    return;
+  }
+
+  box.innerHTML = candidates.map((found, index) => {
+    // The address, and on the right the one thing worth saying about
+    // it. Nothing else helps a person choose; the uuid, channel and
+    // firmware are the row's tooltip.
+    //
+    // Already-added and unconfirmed are both listed rather than hidden:
+    // a missing device is found by reading a complete list. Added does
+    // not stop it being chosen - adding the same opener twice is the
+    // owner's call to make.
+    const tag = found.confirmed
+      ? (found.already ? '<span class="tag">Added</span>' : "")
+      : '<span class="tag unsure">Unconfirmed</span>';
+    return `<div class="candidate${found.confirmed ? "" : " locked"}"
+                 data-found="${index}" title="${found.detail}">
+      <div class="label">${found.label}</div>
+      <div>${tag}</div>
+    </div>`;
+  }).join("");
+
+  box.querySelectorAll("[data-found]").forEach((row) => {
+    const index = Number(row.dataset.found);
+    if (!candidates[index].confirmed) { return; }
+    row.onclick = () => {
+      box.querySelectorAll(".candidate").forEach(
+        (other) => other.classList.remove("chosen"));
+      row.classList.add("chosen");
+      chosen = index;
+      el("saveFound").disabled = false;
+    };
+  });
+}
+
+function stillMissing() {
+  // Which required answers are not there yet. A field with a default is
+  // not missing - absence IS its answer, and the bridge fills it in.
+  // Nor is one the bridge is supplying: with a reused key there is
+  // deliberately nothing in the box.
+  const model = chosenModel();
+  if (!model) { return ["model"]; }
+  return model.fields.filter((field) => {
+    if (!field.required || field.default !== undefined) { return false; }
+    if (field.neededToProbe && reusingKnown) { return false; }
+    const input = el("modelFields").querySelector(`[data-field="${field.name}"]`);
+    return !input || !String(input.value || "").trim();
+  }).map((field) => field.name);
+}
+
+function refreshAddButton() {
+  // Add is the one irreversible thing in this dialog, and a form that
+  // lets it be pressed into a 400 is a form that failed to say what it
+  // needed. The boxes are the explanation; the button only follows.
+  el("saveDevice").disabled = stillMissing().length > 0;
+}
+
+// What a settled secret looks like. Not the value and not a stand-in
+// for one - the box is disabled, so this is never read and never sent.
+const SECRET_SET = "•".repeat(12);
+
+function settleProbeFields() {
+  // Once the scan has a key - typed, fetched, or the one this bridge
+  // already holds - the box shows that something is set and stops being
+  // editable. An empty box for a question already answered reads as
+  // something forgotten; a filled-looking one reads as what it is.
+  //
+  // Where the key reached the page it is a real value in a password
+  // box, so it draws as dots on its own. Where the bridge is supplying
+  // it there is nothing here to draw, and the dots are a placeholder on
+  // an empty disabled input - the value stays empty, so nothing false
+  // can be submitted.
+  probeFields().forEach((field) => {
+    const input = el("modelFields").querySelector(`[data-field="${field.name}"]`);
+    if (!input) { return; }
+    const held = probeAnswers[field.name];
+    if (held) { input.value = held; }
+    const settled = Boolean(held || reusingKnown);
+    input.disabled = settled;
+    input.placeholder = settled && !held ? SECRET_SET : "";
+  });
+  refreshAddButton();
+}
+
+function applyFound(found) {
+  // Writes into boxes that are disabled, which is fine: disabled stops
+  // somebody typing, not the page filling in what the device said.
+  // Only the boxes the search could actually answer. Everything else is
+  // left alone - including anything already typed, which is usually the
+  // key that made the search work in the first place.
+  Object.entries(found.values).forEach(([name, value]) => {
+    const input = el("modelFields").querySelector(`[data-field="${name}"]`);
+    if (!input) { return; }
+    if (input.type === "checkbox") {
+      input.checked = Boolean(value);
+    } else {
+      input.value = value;
+    }
+  });
+  settleProbeFields();
+}
+
+function renderFields() {
+  const model = chosenModel();
+  // Decisions first, facts last. What somebody has to choose - a name,
+  // how long the door takes - stays at the top where the form starts;
+  // what the search establishes about the hardware goes underneath,
+  // because by then it is a record of what was found rather than a
+  // question being put.
+  const fields = model
+    ? model.fields.filter((f) => !f.discovered)
+        .concat(model.fields.filter((f) => f.discovered))
+    : [];
+  // In the order the bridge gave them: identity first, then the family's
+  // own questions, then the product's. Asking for a device key above the
+  // name would be backwards.
+  el("modelFields").innerHTML = fields.map((field) => {
+    const check = field.kind === "boolean" ? " check" : "";
+    // Where the answer comes from, on hover, for the fields whose answer
+    // is not in the room. A line of it under every box would crowd out
+    // what somebody is looking for; these are read once per device.
+    const label = field.help
+      ? `<span class="hint" title="${field.help}">${field.label}</span>`
+      : `<span>${field.label}</span>`;
+    return `<label class="field${check}" data-for="${field.name}">` +
+           `${label}${fieldControl(field)}</label>`;
+  }).join("");
+  el("modelFields").oninput = refreshAddButton;
+  refreshAddButton();
+  renderProbe();
+}
+
+async function openAdd() {
+  el("addMsg").textContent = "";
+  try {
+    if (!offered) {
+      offered = (await api("/api/device-types")).types;
+    }
+  } catch (error) {
+    el("homeMsg").textContent = error.message;
+    el("homeMsg").className = "msg bad";
+    return;
+  }
+  fillSelect(el("pickFamily"), offered, (f) => f.family, (f) => f.label);
+  cascade(1);
+  el("addDialog").showModal();
+}
+
+function submitted() {
+  const values = {};
+  el("modelFields").querySelectorAll("[data-field]").forEach((input) => {
+    values[input.dataset.field] = input.type === "checkbox"
+      ? input.checked : input.value;
+  });
+  return values;
+}
+
+async function saveDevice() {
+  const model = chosenModel();
+  if (!model) { return; }
+  el("saveDevice").disabled = true;
+  el("addMsg").textContent = "";
+  el("modelFields").querySelectorAll(".field").forEach((f) => {
+    f.classList.remove("wrong");
+    const why = f.querySelector(".why");
+    if (why) { why.remove(); }
+  });
+  try {
+    // The same flag the search used: a device added with a reused key
+    // is saved with it, filled in by the bridge rather than round-
+    // tripped through this page.
+    const body = Object.assign({ model: model.model }, submitted(),
+      reusingKnown ? { reuse: true } : {});
+    const response = await fetch("/api/devices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json",
+                 "X-Enrolment-Phrase": phrase },
+      body: JSON.stringify(body),
+    });
+    const answer = await response.json();
+    if (!response.ok) {
+      // The bridge names the field it would not take, so the box is
+      // marked rather than a sentence appearing about the whole form.
+      const detail = answer.detail;
+      if (detail && detail.field) {
+        const box = el("modelFields").querySelector(
+          `[data-for="${detail.field}"]`);
+        if (box) {
+          box.classList.add("wrong");
+          box.insertAdjacentHTML("beforeend",
+            `<div class="why">${detail.problem}</div>`);
+          return;
+        }
+      }
+      el("addMsg").textContent = typeof detail === "string"
+        ? detail : "The bridge would not accept that.";
+      return;
+    }
+    el("addDialog").close();
+    await loadHome();
+  } catch (error) {
+    el("addMsg").textContent = error.message;
+  } finally {
+    el("saveDevice").disabled = false;
+  }
+}
+
+// Which device the edit dialog is open on. The id, not the name - the
+// name is the one thing in there that can change.
+let editing = "";
+
+async function openEdit(id, name) {
+  editing = id;
+  el("editMsg").textContent = "";
+  el("editTitle").textContent = "Edit " + name;
+  el("editFields").innerHTML = "";
+  try {
+    // WHICH fields these are is the bridge's answer, not this page's
+    // guess - see DeviceDriver.editable. A driver that gains a setting
+    // gains a box here without an edit, and one that gains a secret
+    // never shows it, because the bridge does not send it.
+    const settings = await api("/api/devices/" + encodeURIComponent(id)
+      + "/settings");
+    el("editFields").innerHTML = settings.fields.map((field) => {
+      const check = field.kind === "boolean" ? " check" : "";
+      const label = field.help
+        ? `<span class="hint" title="${field.help}">${field.label}</span>`
+        : `<span>${field.label}</span>`;
+      return `<label class="field${check}" data-for="${field.name}">` +
+             `${label}${fieldControl(field)}</label>`;
+    }).join("");
+    // Filled in afterwards rather than written into the markup, because
+    // fieldControl draws an empty box on purpose and this is the one
+    // place that legitimately has something to put in it: what the
+    // device is already set to.
+    el("editFields").querySelectorAll("[data-field]").forEach((input) => {
+      const value = settings.values[input.dataset.field];
+      if (value === undefined || value === null) { return; }
+      if (input.type === "checkbox") { input.checked = !!value; }
+      else { input.value = value; }
+    });
+    el("editDialog").showModal();
+  } catch (error) {
+    el("homeMsg").textContent = error.message;
+    el("homeMsg").className = "msg bad";
+  }
+}
+
+async function saveEdit() {
+  el("saveEdit").disabled = true;
+  el("editMsg").textContent = "";
+  el("editFields").querySelectorAll(".field").forEach((f) => {
+    f.classList.remove("wrong");
+    const why = f.querySelector(".why");
+    if (why) { why.remove(); }
+  });
+  try {
+    const body = {};
+    el("editFields").querySelectorAll("[data-field]").forEach((input) => {
+      body[input.dataset.field] = input.type === "checkbox"
+        ? input.checked : input.value;
+    });
+    const response = await fetch(
+      "/api/devices/" + encodeURIComponent(editing), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json",
+                   "X-Enrolment-Phrase": phrase },
+        body: JSON.stringify(body),
+      });
+    const answer = await response.json();
+    if (!response.ok) {
+      // Marked on the box that was wrong, same as adding - a sentence
+      // about the whole form leaves somebody hunting for which one.
+      const detail = answer.detail;
+      if (detail && detail.field) {
+        const box = el("editFields").querySelector(
+          `[data-for="${detail.field}"]`);
+        if (box) {
+          box.classList.add("wrong");
+          box.insertAdjacentHTML("beforeend",
+            `<div class="why">${detail.problem}</div>`);
+          return;
+        }
+      }
+      el("editMsg").textContent = typeof detail === "string"
+        ? detail : "The bridge would not accept that.";
+      return;
+    }
+    el("editDialog").close();
+    await loadHome();
+  } catch (error) {
+    el("editMsg").textContent = error.message;
+  } finally {
+    el("saveEdit").disabled = false;
+  }
+}
+
+async function removeDevice(id, name) {
+  // Asked, because this is the one action on the page that loses
+  // something: a device key typed in once and never readable again.
+  if (!window.confirm("Remove " + name + "? Its settings are not kept.")) {
+    return;
+  }
+  try {
+    await api("/api/devices/" + id, { method: "DELETE" });
+    await loadHome();
+  } catch (error) {
+    el("homeMsg").textContent = error.message;
+    el("homeMsg").className = "msg bad";
+  }
+}
+
+// A heading per family, in the order the families first appear - which
+// is the order the devices were declared in, so adding a lock does not
+// reshuffle the doors above it.
+//
+// WHAT each heading says comes from the device, not from here: this page
+// has never known the word "door" and is not learning it now. A camera
+// heads its own group the day one is added.
+function inGroups(devices) {
+  const order = [];
+  const byKind = new Map();
+  devices.forEach((device) => {
+    if (!byKind.has(device.kind)) {
+      byKind.set(device.kind, []);
+      order.push(device.kind);
+    }
+    byKind.get(device.kind).push(device);
+  });
+  return order.map((kind) => ({
+    label: byKind.get(kind)[0].groupLabel,
+    devices: byKind.get(kind),
+  }));
+}
+
 function describeHome(device) {
   const detail = device.online
     ? "next press: " + device.actionLabel
@@ -326,7 +1270,24 @@ function describeHome(device) {
           <div><div class="label">${device.name}</div>
                <div class="meta">${detail}</div></div>
         </div></td>
-    <td style="text-align:right; color:${tone(device)}">${device.label}</td>
+    <td class="state-cell" style="color:${tone(device)}">${device.label}</td>
+    <td class="act">
+      <button class="quiet icon" data-edit="${device.id}"
+              data-name="${device.name}" title="Edit ${device.name}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="2" stroke-linecap="round"
+             stroke-linejoin="round">
+          <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
+        </svg>
+      </button>
+      <button class="quiet icon" data-remove="${device.id}"
+              data-name="${device.name}" title="Remove ${device.name}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M5 12H19"/>
+        </svg>
+      </button>
+    </td>
   </tr>`;
 }
 
@@ -356,16 +1317,47 @@ async function loadActivity(device, name) {
   // Which view is showing is show()'s business, not this function's.
 }
 
+// What has to be done on the router, written with the real numbers.
+//
+// The forward TARGET is location.host - the address this page is being
+// served on is, by definition, the address a client on the LAN reaches
+// the bridge at. A typed example would be a second answer to that, and
+// the stale one.
+function portalAdvice(port) {
+  // No port set yet is the state this advice matters MOST in - a bridge
+  // nobody has forwarded - so it reads as a first instruction rather
+  // than as the finished one with a gap where the number goes.
+  const mine = location.port || "8420";
+  const lines = port ? [
+    "Clients outside the house dial the external address below, on port "
+      + port + ".",
+    "For that to arrive, add a port forward on your router:",
+    "    TCP " + port + "  ->  " + location.host,
+  ] : [
+    "Nothing outside the house can reach this bridge yet.",
+    "Pick a port, save it below, then add a port forward on your router"
+      + " sending that port to " + location.host + ".",
+    "Any unused port will do. " + mine + " - what the bridge already"
+      + " listens on - is one less number to remember.",
+  ];
+  lines.push("Give this machine a fixed address or a DHCP reservation"
+    + " first, or the rule will point at whatever took its address after"
+    + " a reboot.");
+  return lines.join("\n\n");
+}
+
 async function loadRemote() {
   // Display only. A lease answers through its own call, and omits the
   // address entirely on a failed check - it never reuses what this page
   // happens to be showing, stale or not.
+  el("portalHelp").title = portalAdvice(null);
   try {
     const data = await api("/api/admin/external-address");
     el("remoteIp").textContent = data.ip
       ? data.ip + (data.confirmedAt ? " (confirmed " + when(data.confirmedAt).text + ")" : "")
       : "not yet confirmed";
     el("remotePort").value = data.port || "";
+    el("portalHelp").title = portalAdvice(data.port);
     el("remoteMsg").textContent = "";
   } catch (error) {
     el("remoteIp").textContent = "-";
@@ -384,6 +1376,8 @@ el("saveRemotePort").onclick = async () => {
     });
     el("remoteMsg").textContent = "Saved.";
     el("remoteMsg").className = "msg";
+    // The advice names the port, so it changes when the port does.
+    el("portalHelp").title = portalAdvice(port);
   } catch (error) {
     el("remoteMsg").textContent = error.message;
     el("remoteMsg").className = "msg bad";
@@ -407,10 +1401,29 @@ el("checkRemote").onclick = async () => {
 async function loadHome() {
   // Read-only. Nothing on this page moves anything.
   try {
-    const data = await api("/api/home");
-    el("homeTable").innerHTML = data.devices.map(describeHome).join("")
+    const data = await api("/api/devices");
+    el("homeTable").innerHTML = inGroups(data.devices).map((group) =>
+      `<tr class="group"><td colspan="3">${group.label}</td></tr>`
+      + group.devices.map(describeHome).join("")).join("")
       || '<tr><td class="meta">Nothing configured.</td></tr>';
     el("homeMsg").textContent = "";
+
+    // The remove button sits inside a row that is itself clickable, so
+    // it has to stop the click going further - otherwise removing a
+    // device would also jump to its history on the way out.
+    el("homeTable").querySelectorAll("[data-edit]").forEach((button) => {
+      button.onclick = (event) => {
+        event.stopPropagation();
+        openEdit(button.dataset.edit, button.dataset.name);
+      };
+    });
+
+    el("homeTable").querySelectorAll("[data-remove]").forEach((button) => {
+      button.onclick = (event) => {
+        event.stopPropagation();
+        removeDevice(button.dataset.remove, button.dataset.name);
+      };
+    });
 
     // Pick a device to narrow the history to it. Picking the same one
     // again widens it back out, so there is always a way back without a
@@ -447,6 +1460,23 @@ function show(view) {
   el("navActivity").classList.toggle("on", activity);
   el("navOverview").classList.toggle("on", !activity);
 }
+
+el("addDevice").onclick = openAdd;
+el("cancelAdd").onclick = () => el("addDialog").close();
+el("saveDevice").onclick = saveDevice;
+el("pickFamily").onchange = () => cascade(1);
+el("pickMaker").onchange = () => cascade(2);
+el("pickModel").onchange = () => renderFields();
+el("findDevices").onclick = findDevices;
+el("cancelEdit").onclick = () => el("editDialog").close();
+el("saveEdit").onclick = saveEdit;
+el("closeFound").onclick = () => el("foundDialog").close();
+el("saveFound").onclick = () => {
+  // Disabled until a row is picked, so this cannot fire without one.
+  if (chosen < 0) { return; }
+  applyFound(candidates[chosen]);
+  el("foundDialog").close();
+};
 
 el("navOverview").onclick = () => show("overview");
 el("navActivity").onclick = () => { show("activity"); loadActivity(null, null); };

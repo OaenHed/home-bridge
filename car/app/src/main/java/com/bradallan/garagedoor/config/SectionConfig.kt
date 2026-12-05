@@ -16,7 +16,7 @@ import com.bradallan.garagedoor.R
  * about one house is compiled into the APK.
  */
 class SectionConfig(
-    store: SettingsStore,
+    store: Preferences,
     defaultTitle: String,
     override val heading: String
 ) : ConfigurableBase(ID, store) {
@@ -32,7 +32,14 @@ class SectionConfig(
      */
     val addresses = BridgeAddresses(store) { name -> key(name) }
 
-    private val tokenSetting = TextSetting(
+    /**
+     * Public so the settings screen can hang the Devices button off it:
+     * asking the bridge what it controls is what this credential is
+     * FOR, and a button floating below the group would read as applying
+     * to the address above it. Same reasoning as the enrol button
+     * sitting on the LAN address.
+     */
+    val tokenSetting = TextSetting(
         key = key("token"),
         label = R.string.setting_bridge_token,
         store = store,

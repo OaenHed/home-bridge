@@ -20,6 +20,16 @@ import com.bradallan.garagedoor.ui.Press as PressRequest
  */
 class BridgeOpener(
     private val bridge: GarageBridge,
+    /**
+     * Which door on that bridge. One bridge, several openers.
+     *
+     * Held here rather than passed down from each routine, so that
+     * nothing above this line - not a Pulse, not a Press, not the tile -
+     * gained a parameter when the bridge learned to hold more than one
+     * door. A controller IS one device; that is what the interface has
+     * always meant.
+     */
+    private val deviceId: String,
     override val name: String = "the garage",
     /**
      * The round trip, recorded at the one place it crosses the wire.
@@ -44,7 +54,7 @@ class BridgeOpener(
     }
 
     private suspend fun reading(): Reply<com.bradallan.garagedoor.net.DoorStatus> {
-        return when (val result = bridge.readDoor()) {
+        return when (val result = bridge.readDoor(deviceId)) {
             is BridgeResult.Ok -> Reply.Ok(result.status)
             is BridgeResult.Refused -> Reply.Refused(result.reason)
             is BridgeResult.Unreachable -> Reply.Unreachable(result.message)
@@ -75,7 +85,7 @@ class BridgeOpener(
             holdSeconds = pulse.holdSeconds,
             openGuardSeconds = pulse.openGuardSeconds
         )
-        return when (val result = bridge.press(request)) {
+        return when (val result = bridge.press(deviceId, request)) {
             is BridgeResult.Ok -> Reply.Ok(Pulsed.Moved(result.status))
 
             is BridgeResult.Interrupted -> Reply.Ok(

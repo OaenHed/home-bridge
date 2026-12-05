@@ -14,8 +14,11 @@ from conftest import FakeClock
 from garagebridge.activity import ActivityLog
 from garagebridge.addresses import BridgeAddresses
 from garagebridge.api import create_app
+from garagebridge.catalogue import Catalogue
 from garagebridge.auth import TokenAuthenticator
 from garagebridge.controller import DoorController
+from garagebridge.declared import DeclaredDevices
+from garagebridge.drivers import DeviceTypes
 from garagebridge.enrolment import EnrolmentPolicy
 from garagebridge.external_address import ExternalAddress
 from garagebridge.phrase import EnrolmentPhrase
@@ -152,13 +155,15 @@ def build_client(controller, tmp_path, echo, port=45678) -> httpx.AsyncClient:
     store = TokenStore(tmp_path / "devices.json")
     phrase = EnrolmentPhrase(tmp_path / "phrase.json")
     app = create_app(
-        controller,
+        Catalogue([controller]),
         TokenAuthenticator(store),
         store,
         EnrolmentPolicy(phrase=phrase),
         phrase,
         ActivityLog(tmp_path / "activity.json"),
         external(tmp_path, echo, port=port),
+        DeviceTypes([]),
+        DeclaredDevices(tmp_path / "catalogue.json"),
     )
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app, client=("192.168.1.5", 51000)),
@@ -169,7 +174,7 @@ def build_client(controller, tmp_path, echo, port=45678) -> httpx.AsyncClient:
 async def test_enrolling_hands_back_both_addresses(controller, tmp_path):
     client = build_client(controller, tmp_path, httpx.Response(200, text="198.51.100.7"))
     async with client:
-        response = await client.post("/api/devices", json={"label": "Polestar 4"})
+        response = await client.post("/api/clients", json={"label": "Polestar 4"})
 
     assert response.status_code == 201
     addresses = response.json()["addresses"]
@@ -185,7 +190,7 @@ async def test_enrolling_still_works_with_no_remote_route(controller, tmp_path):
         controller, tmp_path, httpx.ConnectError("no route"), port=45678
     )
     async with client:
-        response = await client.post("/api/devices", json={"label": "Pixel 7"})
+        response = await client.post("/api/clients", json={"label": "Pixel 7"})
 
     assert response.status_code == 201
     body = response.json()

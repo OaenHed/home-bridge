@@ -66,7 +66,7 @@ class TokenRotationTest {
         val sent = server.takeRequest()
         assertEquals("Bearer the-old-token", sent.getHeader("Authorization"))
         assertEquals("POST", sent.method)
-        assertEquals("/api/devices/rotate", sent.path)
+        assertEquals("/api/clients/rotate", sent.path)
     }
 
     @Test

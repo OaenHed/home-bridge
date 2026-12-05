@@ -19,8 +19,11 @@ breaks you already know what caused it, because only one thing moved.
 Rungs 1 and 2 use the same client on purpose. If rung 2 fails, the app is not
 involved and cannot be the cause.
 
-Stay in `simulate = true` for all four rungs. Nothing physical moves, so you
-can hammer Open and Close as hard as you like.
+All four rungs run against a door with a `[door.simulated]` section and no
+hardware behind it. Nothing physical moves, so you can hammer Open and Close
+as hard as you like. The real door is a separate `[[door]]` entry, added when
+the opener is wired in — there is no mode to switch the garage into or out
+of.
 
 ---
 
@@ -236,7 +239,10 @@ honoured.
 
 ## When the MSG100 arrives
 
-Fill in the `[meross]` section, remove `simulate`, and **go back to rung 1**.
+Add a `[[door]]` for it with its own `[door.meross]` section, run
+`python -m garagebridge check-config` to see it listed as real, and **go back
+to rung 1**. The simulated door can stay exactly where it is; the new entry
+is what the hardware tests are run against.
 
 The hardware is at the very bottom of the stack, so test it with the simplest
 client that exists. Do not debug an unverified Meross protocol through a car
@@ -249,4 +255,6 @@ python tools\garagectl.py watch       # does it land in 'Open', not 'stalled'?
 ```
 
 `watch` is how you time the door: start it, press Open, and read off how long
-`Opening...` should last. Set `travel_seconds` slightly above that.
+`Opening...` should last. Set that door's `open_seconds` slightly SHORT of
+it: guessing short means a press stops a door that is still moving, guessing
+long means a press meant to stop it closes it instead.

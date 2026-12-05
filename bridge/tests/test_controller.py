@@ -3,7 +3,8 @@ from __future__ import annotations
 import pytest
 from conftest import FakeClock
 
-from garagebridge.controller import DoorController, PressResult
+from garagebridge.controller import DoorController
+from garagebridge.garagedoor import PressResult
 from garagebridge.device import DeviceUnreachable, DoorDevice, SensorReading
 from garagebridge.doorstate import Direction, DoorPosition, NextAction
 from garagebridge.simulated import SimulatedDoorDevice

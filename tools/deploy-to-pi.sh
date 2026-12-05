@@ -76,16 +76,28 @@ if [ -z "$TOKEN" ]; then
     echo "    generated a new API token"
 fi
 
-cat > ~/garagebridge/config.toml <<CONFIG
+if [ -f ~/garagebridge/config.toml ]; then
+    # Never overwritten. It used to be rewritten from the template on every
+    # run, which was harmless while every door was a simulation and is not
+    # any more: a door wired to an MSG100 lives in this file, and quietly
+    # replacing it with a fake would leave a healthy-looking service that
+    # cannot open the garage.
+    echo "    keeping the existing config.toml"
+else
+    cat > ~/garagebridge/config.toml <<CONFIG
 [bridge]
 api_token = "${TOKEN}"
 bind_host = "${BIND_HOST}"
 bind_port = 8420
-travel_seconds = 15.0
-close_grace_seconds = 5.0
-poll_seconds = 2.0
-simulate = true
+# Zero on purpose. The MSG100 holds a socket per request and has very few;
+# polling it is what knocked it off the network.
+poll_seconds = 0
+
+# Devices are not configured here - add them on the admin page at
+# http://<this-pi>:8420/admin. They are saved in the state directory
+# beside the enrolled tokens.
 CONFIG
+fi
 chmod 600 ~/garagebridge/config.toml
 
 mkdir -p ~/.config/systemd/user
@@ -93,6 +105,21 @@ cp ~/garagebridge/deploy/garagebridge.user.service ~/.config/systemd/user/garage
 loginctl enable-linger "$USER" >/dev/null 2>&1 || true
 systemctl --user daemon-reload
 systemctl --user enable garagebridge >/dev/null 2>&1
+
+# Ask the bridge's own loader before restarting on it. A config it refuses
+# would otherwise come out as a crash-looping service, and the reason only
+# visible deep in journalctl - the running one is left alone instead.
+if ! CHECK_OUTPUT="$(cd ~/garagebridge && .venv/bin/python -m garagebridge check-config --config ~/garagebridge/config.toml 2>&1)"; then
+    echo
+    printf '%s\n' "$CHECK_OUTPUT"
+    echo
+    echo "    Nothing was restarted. Fix it and run this again:"
+    echo
+    echo "        nano ~/garagebridge/config.toml"
+    exit 1
+fi
+printf '%s\n' "$CHECK_OUTPUT"
+
 systemctl --user restart garagebridge
 sleep 3
 

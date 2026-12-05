@@ -13,8 +13,11 @@ from conftest import FakeClock
 
 from garagebridge.activity import ActivityLog
 from garagebridge.api import create_app
+from garagebridge.catalogue import Catalogue
 from garagebridge.auth import TokenAuthenticator
 from garagebridge.controller import DoorController
+from garagebridge.declared import DeclaredDevices
+from garagebridge.drivers import DeviceTypes
 from garagebridge.enrolment import EnrolmentPolicy
 from garagebridge.external_address import ExternalAddress
 from garagebridge.phrase import EnrolmentPhrase
@@ -60,13 +63,15 @@ def build_client(controller, tmp_path, echo_response) -> httpx.AsyncClient:
         client=httpx.AsyncClient(transport=ScriptedTransport(echo_response)),
     )
     app = create_app(
-        controller,
+        Catalogue([controller]),
         TokenAuthenticator(store),
         store,
         EnrolmentPolicy(phrase=phrase),
         phrase,
         ActivityLog(tmp_path / "activity.json"),
         external,
+        DeviceTypes([]),
+        DeclaredDevices(tmp_path / "catalogue.json"),
     )
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app, client=("192.168.1.5", 51000)),

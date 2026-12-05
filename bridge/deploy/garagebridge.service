@@ -41,7 +41,15 @@ RestrictRealtime=true
 LockPersonality=true
 # AF_UNIX is required for journal logging - omitting it breaks the logs in
 # ways that look like the service is silently dead.
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+#
+# AF_NETLINK is required to ENUMERATE interfaces, which the mDNS
+# advertisement does when it opens its multicast socket. glibc's
+# getifaddrs() asks the kernel over netlink, and a blocked family here
+# surfaces as OSError(97, 'Address family not supported by protocol')
+# from inside a library that never mentions netlink - which reads like a
+# missing IPv6 stack and is not. It grants no network reach: netlink
+# talks to the local kernel, not to the LAN.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 MemoryMax=256M
 
 [Install]

@@ -63,7 +63,7 @@ class TokenRotation(
         }
 
         val request = Request.Builder()
-            .url(address.trimEnd('/') + "/api/devices/rotate")
+            .url(address.trimEnd('/') + BridgeRoutes.CLIENTS_ROTATE)
             .header("Authorization", "Bearer $token")
             .post(ByteArray(0).toRequestBody(null, 0, 0))
             .build()

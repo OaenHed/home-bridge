@@ -4,8 +4,27 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- usesCleartextTraffic, and why it is not an oversight.
+
+         The bridge is an HTTP server on the owner's own LAN, so this has
+         to be allowed or the app cannot talk to it at all: apps targeting
+         API 28 and above have cleartext blocked by default.
+
+         It did not surface until the first RELEASE build, and that is the
+         lesson rather than the setting. AGP injects this attribute into
+         debug manifests, so every build anybody had tested could reach
+         the Pi and the released one could not - "Can't reach the garage"
+         against a bridge answering perfectly from a browser.
+
+         The alternative is HTTPS on the Pi, which means a certificate for
+         an address the owner typed in: self-signed, unverifiable, and
+         pinned to a host that moves with the DHCP lease. Plain HTTP on a
+         home network, carrying a token that opens one garage door, is the
+         trade this project made deliberately - see docs/PRIVACY.md, which
+         says so out loud rather than implying otherwise. -->
     <application
         android:allowBackup="false"
+        android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"

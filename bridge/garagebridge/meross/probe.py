@@ -25,7 +25,7 @@ from pathlib import Path
 
 import httpx
 
-from ..config import BridgeConfig
+from ..config import BridgeConfig, MerossConfig
 
 
 def _envelope(key: str, namespace: str, method: str, payload: dict, sender: str) -> dict:
@@ -63,28 +63,57 @@ async def _try(label: str, url: str, message: dict) -> bool:
     return response.status_code == 200 and body != ""
 
 
-async def run(config: BridgeConfig, source: Path | None = None) -> int:
+async def run(
+    config: BridgeConfig,
+    source: Path | None = None,
+    only: str | None = None,
+) -> int:
+    """Probe one door's opener, or every door that has one.
+
+    A bridge can be configured with several doors and only some of them
+    real - a simulated door beside a live one is how a new bay gets tested.
+    So this probes the openers it finds and says which door each belongs
+    to, rather than assuming the bridge has exactly one.
+    """
     # Say which file this came from. There are two config.toml files on the
     # Pi - the live one under /opt and a stale staged copy in the home
     # directory - and running from the wrong directory silently picks the
     # wrong one.
     if source is not None:
         print(f"config read from: {source}")
-    if config.meross is None:
-        print("No [meross] section in THAT file - nothing to probe.")
+
+    doors = [door for door in config.doors if only is None or door.identifier == only]
+    if only is not None and not doors:
+        print(f"no door called {only!r}. Configured: "
+              + ", ".join(door.identifier for door in config.doors))
+        return 2
+
+    wired = [door for door in doors if door.meross is not None]
+    if not wired:
+        print("No [door.meross] section in THAT file - nothing to probe.")
         print("The live config the daemon uses is /opt/garagebridge/config.toml;")
         print("pass it explicitly with --config if this is the staged copy.")
         return 2
 
-    host = config.meross.host
-    key = config.meross.device_key
-    uuid = config.meross.device_uuid
+    worst = 0
+    for door in wired:
+        if len(wired) > 1:
+            print(f"== {door.identifier} ({door.name}) ==")
+        worst = max(worst, await probe_one(door.meross))
+        print()
+    return worst
+
+
+async def probe_one(meross: MerossConfig) -> int:
+    host = meross.host
+    key = meross.device_key
+    uuid = meross.device_uuid
     url = f"http://{host}/config"
 
     print(f"probing {host}")
     print(f"  key configured  : {'yes (' + str(len(key)) + ' chars)' if key else 'NO - empty!'}")
     print(f"  uuid configured : {'yes' if uuid else 'NO - empty!'}")
-    print(f"  channel         : {config.meross.channel}")
+    print(f"  channel         : {meross.channel}")
     print()
 
     print("= reachability =")
@@ -134,8 +163,8 @@ async def run(config: BridgeConfig, source: Path | None = None) -> int:
     return 1
 
 
-def run_probe(config_path: Path) -> int:
+def run_probe(config_path: Path, door: str | None = None) -> int:
     from ..config import load_config
 
     resolved = config_path.resolve()
-    return asyncio.run(run(load_config(resolved), source=resolved))
+    return asyncio.run(run(load_config(resolved), source=resolved, only=door))

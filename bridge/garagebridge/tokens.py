@@ -74,6 +74,24 @@ class DeviceToken:
             "revoked": self.revoked,
         }
 
+    def as_listing(self) -> dict:
+        """What an administrator is told about this client.
+
+        Separate from as_json(), which is the STORED form and carries the
+        token hash - that has no business crossing the wire, even to
+        somebody holding the enrolment phrase. Both forms belong to the
+        client rather than to whatever writes them out, so neither a route
+        nor the store chooses which fields a device shows.
+        """
+        return {
+            "id": self.identifier,
+            "label": self.label,
+            "owner": self.owner,
+            "created": self.created,
+            "lastUsed": self.last_used,
+            "revoked": self.revoked,
+        }
+
     @staticmethod
     def from_json(raw: dict) -> "DeviceToken":
         return DeviceToken(

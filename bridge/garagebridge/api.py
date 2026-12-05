@@ -1,9 +1,21 @@
 """The HTTP surface the car talks to.
 
-Deliberately tiny: three endpoints, one of which is unauthenticated so a
-tunnel health check can use it. The car app is given a complete DoorStatus
-on every response - including the press response - so it never has to make
-a second call to find out what happened.
+Two shapes of path, and the split matters:
+
+    /api/devices            GENERIC. Everything the bridge answers for,
+                            each describing itself. Nothing in this route
+                            knows what a door is, which is why a lock or a
+                            camera appears in it without an edit here.
+    /api/door/{id}/...      FAMILY-SHAPED. A press and a reading are a
+                            door's verbs. A camera would get its own path
+                            rather than a press it would have to refuse,
+                            and an id naming one is told so - see `door`.
+
+Nothing below talks to DoorController. The door routes hold a GarageDoor
+(see garagedoor.py), so the brand on the opener is not a fact this file
+has ever needed. The car app is given a complete DoorStatus on every
+response - including the press response - so it never has to make a second
+call to find out what happened.
 
 There is one action, `press`, because the hardware has one action. There are
 still no open and close endpoints: every activation is the same pulse, and
@@ -30,9 +42,14 @@ from fastapi.responses import HTMLResponse, JSONResponse
 import logging
 from pathlib import Path
 
+from .adminpage import ADMIN_PATH
 from .auth import TokenAuthenticator
-from .controller import DoorController
-from .activity import ActivityLog
+from .catalogue import Catalogue, UnknownDevice, WrongFamily
+from .declared import DeclaredDevices, DeviceSpec
+from .drivers import DeviceTypes, FetchFailed, UnknownFetch, UnknownModel
+from .fields import FieldError
+from .garagedoor import GarageDoor
+from .activity import ActivityLog, TheBridgeItself
 from .enrolment import EnrolmentPolicy
 from .phrase import AlreadyClaimed, EnrolmentPhrase, PhraseTooShort
 from .addresses import BridgeAddresses
@@ -59,16 +76,25 @@ MAX_HOLD_SECONDS = 10.0
 
 
 def create_app(
-    controller: DoorController,
+    catalogue: Catalogue,
     authenticator: TokenAuthenticator,
     store: TokenStore,
     enrolment: EnrolmentPolicy,
     phrase: EnrolmentPhrase,
     activity: ActivityLog,
     external_address: ExternalAddress,
+    # What can be added, and what has been. Required, not defaulted: an
+    # app holding one and not the other would answer the add route by
+    # failing inside it, and a half-built object that looks built is the
+    # shape this codebase keeps refusing to make. A bridge that offers
+    # nothing to add is handed an empty DeviceTypes, which says so.
+    types: DeviceTypes,
+    declared: DeclaredDevices,
 ) -> FastAPI:
     app = FastAPI(title="Garage Door Bridge", docs_url=None, redoc_url=None)
     addresses = BridgeAddresses(external_address, LOGGER.getChild("addresses"))
+    # What an enrolment or a revocation is filed against. Not a device.
+    itself = TheBridgeItself()
 
     async def require_token(
         authorization: str | None = Header(default=None),
@@ -87,50 +113,6 @@ def create_app(
     @app.get("/api/health")
     async def health() -> dict:
         return {"status": "ok"}
-
-    @app.get("/api/door")
-    async def read_door(_: DeviceToken = Depends(require_token)) -> dict:
-        status = await controller.refresh()
-        return status.as_json()
-
-    @app.post("/api/door/press")
-    async def press_door(
-        body: dict | None = Body(default=None),
-        device: DeviceToken = Depends(require_token),
-    ) -> JSONResponse:
-        # Two standing instructions, sent on every press. The caller
-        # cannot know which will apply - whether a press interrupts, or
-        # starts the door off the floor, is settled by a sensor read
-        # inside the controller - so it states both policies and the
-        # bridge applies whichever fits.
-        outcome = await controller.press(
-            _declared_intent(body),
-            hold_seconds=_requested_pause(body, "holdSeconds"),
-            open_guard_seconds=_requested_pause(body, "openGuardSeconds"),
-        )
-        # The line that makes the journal answer "who opened the garage at
-        # 3am", which is the question a log of a door actually gets asked.
-        LOGGER.info(
-            "%s pressed -> %s (%s)",
-            device.describe(),
-            outcome.result.value,
-            outcome.status.position.value,
-        )
-        activity.record(
-            device="garage",
-            actor=device.describe(),
-            action="press",
-            outcome=outcome.result.value,
-            detail=outcome.status.label,
-        )
-        return JSONResponse(status_code=outcome.http_status, content=outcome.as_json())
-
-    # -- enrolment ---------------------------------------------------------
-    #
-    # Deliberately NOT behind require_token: the whole point is to get a
-    # token for a device that has none. Being on the house network is the
-    # credential instead - see EnrolmentPolicy for exactly which addresses
-    # qualify and why loopback never does.
 
     def require_local(request: Request) -> None:
         host = request.client.host if request.client else None
@@ -155,12 +137,436 @@ def create_app(
         if not enrolment.accepts_challenge(offered):
             raise HTTPException(status_code=403, detail="wrong enrolment phrase")
 
-    @app.get("/api/devices/challenge", dependencies=[Depends(require_local)])
+    def require_reader(
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> None:
+        """Either an enrolled client, or an administrator at home.
+
+        Two credentials because there are two legitimate readers and they
+        hold different things. A car holds a token and needs this list to
+        draw its tiles. The admin page holds the phrase and has no token
+        at all - it is a browser, and minting it one would mean a
+        credential that opens the door living in somebody's local storage.
+
+        Neither grants more than reading. Everything that CHANGES a thing
+        is still behind one gate or the other on its own.
+        """
+        if authenticator.device_for(authorization) is not None:
+            return
+        require_phrase(request)
+
+    def door(identifier: str) -> GarageDoor:
+        """The door with that id, or an answer saying which mistake it was.
+
+        A missing id and an id naming a lock are different errors and get
+        different codes: 404 means there is no such thing, 409 means there
+        is, but it does not take presses. A client told "not found" about
+        a device it can see in the catalogue would have nowhere to go.
+
+        Returns the INTERFACE, not DoorController. Every route below is
+        written against the four things a garage door offers, so an opener
+        that works nothing like the MSG100 is reachable here the moment it
+        is in the catalogue - nothing in this file would change. The kind
+        asked for comes from the family itself rather than being spelled
+        out again at this call site.
+        """
+        try:
+            return catalogue.of_kind(identifier, GarageDoor.KIND)
+        except UnknownDevice:
+            raise HTTPException(status_code=404, detail=f"no device {identifier!r}")
+        except WrongFamily as wrong:
+            raise HTTPException(status_code=409, detail=str(wrong))
+
+    @app.get("/api/devices", dependencies=[Depends(require_reader)])
+    async def list_devices() -> dict:
+        """Everything this bridge controls, each describing itself.
+
+        Readable by an enrolled client rather than only by the admin
+        phrase: a car cannot draw a tile for a door it is not allowed to
+        hear about, and the id it needs for every later call comes from
+        here. The phrase guards CHANGING things, not seeing them.
+        """
+        return {"devices": await catalogue.describe()}
+
+    # -- adding and removing devices ---------------------------------------
+    #
+    # Behind the phrase, not a token: this is administration, and the
+    # credential for it is the one a browser on the house network holds.
+    # A car with a device token may READ the listing - it has to, to draw
+    # its tiles - and may not change what exists.
+
+    @app.get("/api/device-types", dependencies=[Depends(require_phrase)])
+    async def list_device_types() -> dict:
+        """Everything that can be added, and what each one needs told.
+
+        One request for all three dropdowns, because they are three views
+        of one answer: picking a type filters the manufacturers, picking a
+        manufacturer filters the models, and the chosen model carries its
+        own field list. Fetching them separately would let the page hold a
+        model that no longer belongs to the manufacturer beside it.
+
+        The page renders whatever this says and knows nothing about garage
+        doors. Everything here is declared by the drivers - see
+        drivers.py - so a new opener brand appears in the dialog without a
+        line changing in the page or in this file.
+        """
+        offer = types.as_json()
+        # Which models this bridge could already answer for itself. The
+        # NAMES only - never the values, which stay here. It lets the
+        # page offer "use the key from the opener you already have"
+        # instead of asking for a credential it has been given once.
+        for family in offer["types"]:
+            for maker in family["manufacturers"]:
+                for model in maker["models"]:
+                    known = types.known_values(model["model"], declared)
+                    if known:
+                        model["knownFields"] = sorted(known)
+        return offer
+
+    def with_reused(model: str, body: dict) -> dict:
+        """The submitted values, with anything reused filled in here.
+
+        `reuse` asks the bridge to supply what it already knows about
+        this model from a device it is already driving - an account key
+        shared by every opener on that account, typically.
+
+        Filled on the server and never sent to the page. A saved secret
+        handed to a browser so the browser can hand it back is a secret
+        that has been in two more places than it needed to be.
+
+        What was typed wins. Somebody entering a different key is
+        telling us the new device is not on the old account, and the
+        answer to that is to believe them.
+        """
+        if not body.get("reuse"):
+            return body
+        known = types.known_values(model, declared)
+        return {**known, **{k: v for k, v in body.items() if v not in (None, "")}}
+
+    @app.post(
+        "/api/device-types/{model}/probe",
+        dependencies=[Depends(require_phrase)],
+    )
+    async def probe_for_devices(model: str, body: dict | None = Body(default=None)) -> dict:
+        """What of that model is on this network, for the Add dialog.
+
+        A POST because it carries whatever has been typed so far - a
+        credential, usually - and because it is an action with a cost:
+        it sweeps the subnet. Neither belongs in a URL.
+
+        Always a list, even for one device, and nothing is filtered out.
+        A device already connected comes back wearing a flag rather than
+        being dropped, because an absent entry and a connected one look
+        identical to somebody hunting for a door that is missing.
+        """
+        try:
+            driver = types.driver_for(model)
+        except UnknownModel:
+            raise HTTPException(status_code=400, detail=f"no model {model!r}")
+
+        if not driver.probeable:
+            # Refused rather than answered with an empty list: "found
+            # nothing" and "cannot look" are different, and a page that
+            # showed them the same way would have somebody checking a
+            # network that was never going to be searched.
+            raise HTTPException(status_code=409, detail=driver.probe_advice)
+
+        found = await types.probe(model, with_reused(model, body or {}), declared)
+        LOGGER.info("probe for %s found %d", model, len(found))
+        answer = {"found": [entry.as_json() for entry in found]}
+        if not found and driver.nothing_found_hint:
+            # Only when there is nothing to show. It is the answer to
+            # something that just happened - why a search came back
+            # empty - and the driver gives it, because why depends
+            # entirely on how that driver looks.
+            answer["hint"] = driver.nothing_found_hint
+        return answer
+
+    @app.post(
+        "/api/device-types/{model}/fetch",
+        dependencies=[Depends(require_phrase)],
+    )
+    async def fetch_a_value(model: str, body: dict = Body(...)) -> dict:
+        """Go and get a value the owner would otherwise have to hunt for.
+
+        What the button beside a field calls - see FieldFetch. The body
+        carries that fetch's own inputs, which are a means to an end: for
+        the Meross key they are a cloud email and password, used for one
+        login and then gone. They are not stored, and they are not
+        logged here or anywhere below.
+        """
+        try:
+            driver = types.driver_for(model)
+        except UnknownModel:
+            raise HTTPException(status_code=400, detail=f"no model {model!r}")
+
+        action = str(body.get("action", "")).strip()
+        try:
+            values = await driver.fetch(action, body)
+        except UnknownFetch:
+            raise HTTPException(
+                status_code=400, detail=f"no such fetch {action!r}"
+            )
+        except FetchFailed as failed:
+            # 502: this bridge is fine, the thing it asked on your behalf
+            # said no. The message is the driver's and is safe to show.
+            raise HTTPException(status_code=502, detail=str(failed))
+
+        # Deliberately no detail: the thing just fetched is a credential.
+        LOGGER.info("fetched %s for %s", action, model)
+        return {"values": values}
+
+    @app.post("/api/devices", dependencies=[Depends(require_phrase)])
+    async def add_device(body: dict = Body(...)) -> JSONResponse:
+        """Declare a device, save it, and start answering for it.
+
+        Order matters and is deliberate:
+
+        The values are read by the DRIVER'S OWN fields, so a bad channel
+        is caught by the code that knows what a channel is, and the reply
+        names the field rather than the form.
+
+        It is BUILT before it is saved. A declaration that cannot become a
+        device is not written down - otherwise the next restart reads a
+        file it cannot start from, which is the one failure that takes the
+        garage off the air.
+
+        It is SAVED before it is catalogued. If the disk refuses, nothing
+        is serving a device that will vanish on restart.
+        """
+        model = str(body.get("model", "")).strip()
+        try:
+            driver = types.driver_for(model)
+        except UnknownModel:
+            raise HTTPException(status_code=400, detail=f"no model {model!r}")
+
+        try:
+            values = driver.fields.read(with_reused(model, body))
+        except FieldError as wrong:
+            # 400 with the field named, so the page can mark one box.
+            raise HTTPException(
+                status_code=400,
+                detail={"field": wrong.name, "problem": wrong.problem},
+            )
+
+        # The name is asked for as a field - it is the first question the
+        # dialog puts - but it belongs to the device rather than to its
+        # settings, so it moves out of the values here. The id is derived
+        # from it and then fixed forever; see identifier_for.
+        name = str(values.pop("name"))
+        spec = DeviceSpec(
+            identifier=declared.identifier_for(name),
+            name=name,
+            model=driver.model_key,
+            values=values,
+        )
+
+        try:
+            device = types.build(spec)
+        except Exception as refused:
+            LOGGER.warning("could not build %s: %r", spec.model, refused)
+            raise HTTPException(
+                status_code=400,
+                detail=f"that device cannot be built: {refused}",
+            )
+
+        declared.add(spec)
+        catalogue.add(device)
+        LOGGER.info("added %s (%s) as %s", spec.name, spec.model, spec.identifier)
+        activity.record(
+            device=spec.identifier,
+            actor=itself.name,
+            action="add",
+            outcome="added",
+            detail=f"{driver.manufacturer} {driver.model}",
+        )
+        return JSONResponse(status_code=201, content=await device.describe())
+
+    @app.get("/api/devices/{identifier}/settings",
+             dependencies=[Depends(require_phrase)])
+    async def device_settings(identifier: str) -> dict:
+        """What can be changed about a device, and what it says now.
+
+        Only the editable fields - see DeviceDriver.editable - so this
+        response cannot carry a credential even by accident, and a page
+        built from it cannot offer to edit an address the device itself
+        reported.
+        """
+        spec = declared.find(identifier)
+        if spec is None:
+            raise HTTPException(status_code=404, detail=f"no device {identifier!r}")
+        try:
+            driver = types.driver_for(spec.model)
+        except UnknownModel:
+            raise HTTPException(
+                status_code=409,
+                detail=f"this build cannot drive a {spec.model!r}",
+            )
+
+        editable = driver.editable
+        values = {"name": spec.name}
+        for field in editable:
+            if field.name in spec.values:
+                values[field.name] = spec.values[field.name]
+        return {
+            "id": spec.identifier,
+            "fields": [field.as_json() for field in editable],
+            "values": values,
+        }
+
+    @app.patch("/api/devices/{identifier}", dependencies=[Depends(require_phrase)])
+    async def change_device(identifier: str, body: dict = Body(...)) -> JSONResponse:
+        """Change what an owner is entitled to change about a device.
+
+        The id is NOT among those things, and that is the point of a
+        name being a label: routes, the activity log and whatever each
+        client stored all key on the id, so a door can be renamed from
+        "Garage" to "Left bay" without a single one of them noticing.
+
+        The device is rebuilt rather than adjusted in place. Travel
+        times are given to a door when it is constructed, and reaching
+        into a running one to change them would be two sources for one
+        number - the saved value and whatever the object happened to
+        hold. It is built BEFORE the change is saved, so settings that
+        cannot produce a working device are never written down.
+        """
+        spec = declared.find(identifier)
+        if spec is None:
+            raise HTTPException(status_code=404, detail=f"no device {identifier!r}")
+        try:
+            driver = types.driver_for(spec.model)
+        except UnknownModel:
+            raise HTTPException(
+                status_code=409,
+                detail=f"this build cannot drive a {spec.model!r}",
+            )
+
+        changed = dict(spec.values)
+        name = spec.name
+        try:
+            for field in driver.editable:
+                if field.name not in body:
+                    # Absent means unchanged. A page sending one box
+                    # must not blank the others.
+                    continue
+                value = field.read(body[field.name])
+                if field.name == "name":
+                    name = str(value)
+                else:
+                    changed[field.name] = value
+        except FieldError as wrong:
+            raise HTTPException(
+                status_code=400,
+                detail={"field": wrong.name, "problem": wrong.problem},
+            )
+
+        updated = DeviceSpec(spec.identifier, name, spec.model, changed)
+        try:
+            device = types.build(updated)
+        except Exception as refused:
+            LOGGER.warning("could not rebuild %s: %r", identifier, refused)
+            raise HTTPException(
+                status_code=400, detail=f"those settings do not work: {refused}"
+            )
+
+        declared.replace(updated)
+        await catalogue.remove(identifier)
+        catalogue.add(device)
+        LOGGER.info("changed %s", identifier)
+        activity.record(
+            device=identifier,
+            actor=itself.name,
+            action="change",
+            outcome="changed",
+            detail=name,
+        )
+        return JSONResponse(status_code=200, content=await device.describe())
+
+    @app.delete("/api/devices/{identifier}", dependencies=[Depends(require_phrase)])
+    async def remove_device(identifier: str) -> JSONResponse:
+        """Forget a device, and stop answering for it.
+
+        Its history is NOT deleted. The activity log is a record of what
+        happened, and a door having been removed does not unpress it - the
+        entries stay, and show the id without a name once nothing in the
+        catalogue claims it.
+        """
+        if declared.find(identifier) is None:
+            raise HTTPException(status_code=404, detail=f"no device {identifier!r}")
+
+        declared.remove(identifier)
+        try:
+            await catalogue.remove(identifier)
+        except UnknownDevice:
+            # Declared but never built - a model this build does not have.
+            # Removing it is exactly what somebody would be trying to do.
+            LOGGER.info("%s was declared but not catalogued", identifier)
+        LOGGER.info("removed %s", identifier)
+        activity.record(
+            device=identifier,
+            actor=itself.name,
+            action="remove",
+            outcome="removed",
+        )
+        return JSONResponse(status_code=200, content={"removed": identifier})
+
+    @app.get("/api/door/{identifier}")
+    async def read_door(
+        identifier: str,
+        _: DeviceToken = Depends(require_token),
+    ) -> dict:
+        status = await door(identifier).refresh()
+        return status.as_json()
+
+    @app.post("/api/door/{identifier}/press")
+    async def press_door(
+        identifier: str,
+        body: dict | None = Body(default=None),
+        device: DeviceToken = Depends(require_token),
+    ) -> JSONResponse:
+        controller = door(identifier)
+        # Two standing instructions, sent on every press. The caller
+        # cannot know which will apply - whether a press interrupts, or
+        # starts the door off the floor, is settled by a sensor read
+        # inside the controller - so it states both policies and the
+        # bridge applies whichever fits.
+        outcome = await controller.press(
+            _declared_intent(body),
+            hold_seconds=_requested_pause(body, "holdSeconds"),
+            open_guard_seconds=_requested_pause(body, "openGuardSeconds"),
+        )
+        # The line that makes the journal answer "who opened the garage at
+        # 3am", which is the question a log of a door actually gets asked.
+        LOGGER.info(
+            "%s pressed %s -> %s (%s)",
+            device.describe(),
+            controller.identifier,
+            outcome.result.value,
+            outcome.status.position.value,
+        )
+        activity.record(
+            device=controller.identifier,
+            actor=device.describe(),
+            action="press",
+            outcome=outcome.result.value,
+            detail=outcome.status.label,
+        )
+        return JSONResponse(status_code=outcome.http_status, content=outcome.as_json())
+
+    # -- enrolment ---------------------------------------------------------
+    #
+    # Deliberately NOT behind require_token: the whole point is to get a
+    # token for a device that has none. Being on the house network is the
+    # credential instead - see EnrolmentPolicy for exactly which addresses
+    # qualify and why loopback never does.
+
+    @app.get("/api/clients/challenge", dependencies=[Depends(require_local)])
     async def challenge_required() -> dict:
         """Whether a phrase is needed. Never reveals what it is."""
         return {"challengeRequired": enrolment.wants_challenge}
 
-    @app.post("/api/devices", dependencies=[Depends(require_local)])
+    @app.post("/api/clients", dependencies=[Depends(require_local)])
     async def enrol_device(
         request: Request,
         body: dict | None = Body(default=None),
@@ -195,7 +601,7 @@ def create_app(
                 LOGGER.info("retired %s, replaced by %s",
                             retired.identifier, device.identifier)
                 activity.record(
-                    device="bridge", actor=retired.describe(),
+                    device=itself.identifier, actor=retired.describe(),
                     action="replace", outcome="retired",
                 )
             else:
@@ -206,7 +612,7 @@ def create_app(
         # It is not logged, here or anywhere else.
         LOGGER.info("enrolled %s as %s", device.describe(), device.identifier)
         activity.record(
-            device="bridge", actor=device.describe(),
+            device=itself.identifier, actor=device.describe(),
             action="enrol", outcome="enrolled",
         )
         # The addresses go back WITH the token, so a device never has to
@@ -223,7 +629,7 @@ def create_app(
             },
         )
 
-    @app.post("/api/devices/rotate", dependencies=[Depends(require_local)])
+    @app.post("/api/clients/rotate", dependencies=[Depends(require_local)])
     async def rotate_device(
         request: Request,
         device: DeviceToken = Depends(require_token),
@@ -253,7 +659,7 @@ def create_app(
             replacement.describe(),
         )
         activity.record(
-            device="bridge",
+            device=itself.identifier,
             actor=replacement.describe(),
             action="rotate",
             outcome="rotated",
@@ -268,30 +674,23 @@ def create_app(
             },
         )
 
-    @app.get("/api/devices", dependencies=[Depends(require_phrase)])
-    async def list_devices() -> dict:
-        """Self-auditing: a device nobody recognises is visible here."""
-        return {
-            "devices": [
-                {
-                    "id": d.identifier,
-                    "label": d.label,
-                    "owner": d.owner,
-                    "created": d.created,
-                    "lastUsed": d.last_used,
-                    "revoked": d.revoked,
-                }
-                for d in store.devices
-            ]
-        }
+    @app.get("/api/clients", dependencies=[Depends(require_phrase)])
+    async def list_clients() -> dict:
+        """Self-auditing: a client nobody recognises is visible here.
 
-    @app.delete("/api/devices/{identifier}", dependencies=[Depends(require_phrase)])
+        Each one says what it shows - see DeviceToken.as_listing. The
+        route does not pick fields, which is what kept the token hash out
+        of this response by accident rather than by rule.
+        """
+        return {"devices": [client.as_listing() for client in store.devices]}
+
+    @app.delete("/api/clients/{identifier}", dependencies=[Depends(require_phrase)])
     async def revoke_device(identifier: str) -> JSONResponse:
         if not store.revoke(identifier):
             raise HTTPException(status_code=404, detail="no such live device")
         LOGGER.info("revoked %s", identifier)
         activity.record(
-            device="bridge", actor=identifier,
+            device=itself.identifier, actor=identifier,
             action="revoke", outcome="revoked",
         )
         return JSONResponse(status_code=200, content={"revoked": identifier})
@@ -299,35 +698,19 @@ def create_app(
     # -- administration ----------------------------------------------------
 
     def known_devices() -> dict[str, dict]:
-        """Every device, by id, and how each describes itself.
+        """How each id describes itself, for the activity log.
 
-        ONE definition. Both /api/home and /api/activity resolve through
-        it, so a device's name and kind cannot differ between the two, and
-        nothing downstream has to keep its own table mapping ids to how
-        they should look. When a second device arrives it is added here and
-        every consumer learns about it at once.
+        Built from the catalogue rather than from a literal, so a door
+        added to config appears in the history without a second edit. The
+        bridge is in here too and is not a device - it is what enrolments
+        and revocations are filed against, and they need a name as much as
+        a press does.
         """
-        return {
-            "garage": {"id": "garage", "name": "Garage", "kind": "door"},
-            # Not a device - the bridge logs enrolments and revocations
-            # against itself, and they need a name and a glyph too.
-            "bridge": {"id": "bridge", "name": "Bridge", "kind": "bridge"},
+        known = {
+            device.identifier: device.identify() for device in catalogue.devices
         }
-
-    @app.get("/api/home", dependencies=[Depends(require_phrase)])
-    async def home_summary() -> dict:
-        """Everything this bridge controls. Read-only - it never presses.
-
-        A LIST with one member, deliberately. The bridge has only ever
-        known about a garage door, but the app has modelled a section of
-        nine slots since the start, and a door lock is expected. Returning
-        a list now means adding the second thing is an entry here rather
-        than a redesign of everything that consumes it.
-
-        The admin page renders whatever it is given and counts nothing.
-        """
-        status = await controller.refresh()
-        return {"devices": [{**known_devices()["garage"], **status.as_json()}]}
+        known[itself.identifier] = itself.identify()
+        return known
 
     @app.get("/api/activity", dependencies=[Depends(require_phrase)])
     async def recent_activity(device: str | None = None, limit: int = 50) -> dict:
@@ -426,7 +809,7 @@ def create_app(
             "port": external_address.port,
         }
 
-    @app.get("/admin", response_class=HTMLResponse)
+    @app.get(ADMIN_PATH, response_class=HTMLResponse)
     async def admin_page(request: Request) -> HTMLResponse:
         """Always served on the house network, claimed or not.
 

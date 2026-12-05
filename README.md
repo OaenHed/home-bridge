@@ -37,6 +37,51 @@ offers the car a tiny authenticated HTTP API over a private tunnel.
 runs on the Pi" to "it works in the car" in four steps, each changing exactly
 one variable, so a failure always has one obvious cause.
 
+## One bridge, any number of things
+
+The bridge is not a garage door service. It is a service that answers for
+**devices**, of which a garage door is the only kind that exists yet - a
+door lock and a doorbell camera are the ones coming. Three rungs, each
+knowing strictly less than the one below it:
+
+    iot.py          IoTDevice    anything at all: an id, a name, a kind,
+                                 and a description it writes itself.
+    garagedoor.py   GarageDoor   one family's vocabulary: press, read.
+    device.py       DoorDevice   one piece of hardware - read the switch,
+                                 throw the relay. Meross implements this.
+
+So the brand lives at the bottom rung and nothing above it knows the word
+Meross. `controller.py` is the implementation of `GarageDoor` for an opener
+whose position has to be *inferred* from one reed switch and a stopwatch;
+an opener that reports its own position implements `GarageDoor` directly
+and inherits none of that. `catalogue.py` holds whatever was configured,
+and `service.py` is the only file in the program that names a concrete
+anything.
+
+Two kinds of door exist today, and both are devices rather than modes:
+
+| Opener section | What it is |
+|----------------|------------|
+| `[door.meross]` | an MSG100 on the LAN, wired to the opener |
+| `[door.simulated]` | `SimulatedDoor` — a whole door with nothing behind it |
+
+Every `[[door]]` needs exactly one of them, and a door with neither is
+refused rather than assumed. That is deliberate: simulation used to be a
+`simulate = true` flag *on* a door, so the only way to get a fake was to
+tell the real door it was pretend. A simulated door says so in what it
+reports, and several of them can run side by side with the real one.
+
+Two shapes of HTTP path follow from it:
+
+| Path | Knows about |
+|------|-------------|
+| `GET /api/devices` | nothing. Each device describes itself, in its own vocabulary |
+| `GET /api/door/{id}`, `POST /api/door/{id}/press` | doors. A press is a door's verb |
+
+A camera will get its own paths rather than a press it would have to
+refuse, and asking a camera to press is answered `409` - the device exists,
+it just is not that kind of thing.
+
 ## It is a wall button, not an app with opinions
 
 The MSG100 bridges the opener's wall-button terminals, so the only act any
@@ -51,7 +96,8 @@ pulse**. The opener alone decides what that pulse means:
 | Closing | **stops** | Stopped partway |
 | Stopped | reverses last direction | Opening or Closing |
 
-So there is one endpoint, `POST /api/door/press`, and one on-screen button.
+So there is one endpoint per door, `POST /api/door/{id}/press`, and one
+on-screen button each.
 Separate open and close commands would imply an intent the hardware cannot
 be given, and anything that does not behave like the wall button just
 introduces confusion.
@@ -115,23 +161,38 @@ systemctl --user status garagebridge
 journalctl --user -u garagebridge -f
 ```
 
-Leave `simulate = true` until the MSG100 is wired up. The bridge runs fully
-against a simulated door, which is how everything above rung 1 gets tested
-before any hardware exists.
+A fresh install ships one door with a `[door.simulated]` section and no
+hardware, so the whole stack runs before the MSG100 exists. There is no
+"simulation mode" to turn off: the real door is a **separate** `[[door]]`
+entry you add, and the fake can stay where it is afterwards — a simulated
+door beside the live one is how a client change gets tried without the
+garage moving.
+
+Check a config before restarting anything on it:
+
+```bash
+python -m garagebridge check-config --config config.toml
+```
+
+It says which door is real, and refuses a file the bridge would reject —
+which the deploy scripts ask for automatically, before they restart.
 
 ## When the MSG100 arrives
 
 1. Wire it to the opener's wall-button terminals and mount the sensor.
    Pair it in the Meross app first — pairing is cloud-only, control is not.
-2. Give it a **DHCP reservation** on the router. If its address moves, the
-   bridge stops working.
+2. Give it a **DHCP reservation** on the router, or set `device_mac` and let
+   the bridge re-find it when the lease moves.
 3. `python -m garagebridge fetch-key --region us` (needs `pip install
-   meross-iot`; used once, then never again). Put the key, the uuid and the
-   LAN address into `config.toml` and remove `simulate`.
-4. Time a full open with a stopwatch and set `travel_seconds` to that plus a
-   second or two. Too short and healthy opens get reported as stalled.
-5. Verify `channel`. The MSG100 drives door channel 1, but if the state read
-   fails the error names this setting — that is the one to change.
+   meross-iot`; used once, then never again). Add a `[[door]]` of its own
+   with the key, the uuid and the LAN address in its `[door.meross]`
+   section. Nothing about the simulated door changes.
+4. Time a full open with a stopwatch and set `open_seconds` slightly short
+   of it — see the notes in `config.example.toml` for why short rather than
+   long.
+5. Verify `channel`. The MSG100 drives door channel 0 on firmware 7.1.1; if
+   the state read fails, the error names this setting — that is the one to
+   change.
 
 Steps 3 and 5 are the parts that could not be tested without the hardware.
 The Meross local protocol is community-derived and stable, but it is not a

@@ -7,29 +7,12 @@
 # takes precedence and is the better choice under systemd.
 api_token = ""
 
-# Bind to localhost only. The car reaches the bridge through Tailscale or a
-# Cloudflare Tunnel, never through a port forward on your router.
-bind_host = "127.0.0.1"
+# Where to listen. 127.0.0.1 is right only if something else is forwarding
+# to it; a client reaches this bridge over the LAN or through a port forward
+# on the router, and NEVER through a VPN - a phone in a car park cannot be
+# asked to bring one up first.
+bind_host = "0.0.0.0"
 bind_port = 8420
-
-# How long your door takes to travel end to end. Time it, then add a second
-# or two. Too short and a healthy open gets reported as stalled.
-# Measured with a stopwatch on the real door, not taken from the Meross
-# app - its dropdown only offers multiples of five, so it cannot express
-# a door that takes 12.5 seconds.
-#
-# open_seconds is the one that matters. Nothing corrects it, and it decides
-# whether the next press stops the door or closes it. Set it slightly SHORT
-# of the measured time: guessing short means a press stops a door still
-# moving, guessing long means a press meant to stop it closes it instead.
-#
-# close_seconds only decides when a close is overdue - the reed switch
-# reports the real arrival - so it does not need to be precise.
-open_seconds = 12.0
-close_seconds = 11.0
-
-# Extra slack before a close that has not landed is called a reversal.
-close_grace_seconds = 5.0
 
 # Background polling. 0 disables it, which is the default and almost always
 # right: the sensor is read at the top of every request and before every
@@ -37,21 +20,6 @@ close_grace_seconds = 5.0
 # you want an unattended close failure to appear in the journal when it
 # happens rather than at the next read.
 poll_seconds = 0.0
-
-# Run against a fake door. Leave true until the MSG100 is wired up.
-simulate = true
-
-# Delete `simulate` (or set it false) and fill this in once the hardware is here.
-# [meross]
-# host = "192.168.1.50"        # give the MSG100 a DHCP reservation first
-# device_key = ""              # python -m garagebridge fetch-key
-# device_uuid = ""             # printed by the same command
-# channel = 0                  # MSG100 drives door channel 0, confirmed on fw 7.1.1
-#
-# Optional but recommended. With a MAC, the bridge re-finds the device
-# whenever its address stops answering, so a changed DHCP lease heals itself
-# and no router reservation is needed.
-# device_mac = "c4:e7:ae:2b:f1:49"
 
 # Who may ask the bridge for a device token of its own.
 #
@@ -67,3 +35,29 @@ simulate = true
 #
 # enrol_networks = ["192.168.1.0/24"]
 # enrol_challenge = "something only the household knows"
+
+
+# Devices are NOT configured here.
+#
+# A door, a lock, anything this bridge controls: added on the admin page at
+# http://<this-pi>:8420/admin, saved in the state directory beside the
+# enrolled tokens, and editable without touching a file or restarting
+# anything. Which products can be added comes from the drivers the build
+# has - the page offers what exists and nothing else.
+#
+# That is deliberate rather than convenient. A device that lives in a
+# hand-edited file can be made to lie about itself - `simulate = true`
+# sitting over a live opener was the real example - and a file the service
+# cannot write is a file the service cannot correct.
+#
+# An older config that still has [[door]] sections can be taken over once:
+#
+#     python -m garagebridge import-doors
+#         --config /opt/garagebridge/config.toml
+#         --store  /var/lib/garagebridge/catalogue.json
+#
+#   (one line; split here only to fit)
+#
+# It populates an empty list and refuses a non-empty one, so it can neither
+# double up a door nor resurrect one that was removed. Delete the sections
+# afterwards; nothing reads them.

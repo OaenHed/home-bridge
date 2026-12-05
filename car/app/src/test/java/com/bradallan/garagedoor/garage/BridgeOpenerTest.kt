@@ -21,6 +21,9 @@ import org.junit.Test
  */
 class BridgeOpenerTest {
 
+    /** Any id: what matters is that the opener carries one. */
+    private val DOOR = "garage"
+
     private fun interruption() = Interruption(
         message = "Already open",
         recoveryAction = "close",
@@ -34,7 +37,7 @@ class BridgeOpenerTest {
             nextCommand = BridgeResult.Interrupted(FakeBridge.open(), interruption())
         }
 
-        val reply = BridgeOpener(bridge).pulse(Pulse("open", holdSeconds = 3.0))
+        val reply = BridgeOpener(bridge, DOOR).pulse(Pulse("open", holdSeconds = 3.0))
 
         // The distinction the whole design rests on: the controller
         // answered and the door is fine. Reporting this as Refused would
@@ -58,7 +61,7 @@ class BridgeOpenerTest {
             nextCommand = BridgeResult.Held(FakeBridge.opening(), null, 1.4)
         }
 
-        val reply = BridgeOpener(bridge).pulse(Pulse("close"))
+        val reply = BridgeOpener(bridge, DOOR).pulse(Pulse("close"))
 
         val said = (reply as Reply.Ok).value as Pulsed.Held
         assertNull(said.because)
@@ -69,7 +72,7 @@ class BridgeOpenerTest {
     fun `a pulse that moved the door reports the door`() = runTest {
         val bridge = FakeBridge().apply { nextCommand = FakeBridge.ok(FakeBridge.opening()) }
 
-        val reply = BridgeOpener(bridge).pulse(Pulse("open", openGuardSeconds = 2.0))
+        val reply = BridgeOpener(bridge, DOOR).pulse(Pulse("open", openGuardSeconds = 2.0))
 
         assertEquals("opening", ((reply as Reply.Ok).value as Pulsed.Moved).door.position)
     }
@@ -78,7 +81,7 @@ class BridgeOpenerTest {
     fun `the pauses are passed through, not invented here`() = runTest {
         val bridge = FakeBridge().apply { nextCommand = FakeBridge.ok(FakeBridge.opening()) }
 
-        BridgeOpener(bridge).pulse(Pulse("open", holdSeconds = 3.0, openGuardSeconds = 2.0))
+        BridgeOpener(bridge, DOOR).pulse(Pulse("open", holdSeconds = 3.0, openGuardSeconds = 2.0))
 
         // This class is a translator. A pause it supplied on its own
         // would be a second opinion about a human decision made two
@@ -100,14 +103,14 @@ class BridgeOpenerTest {
         // Collapsing these is how a tile ends up saying "Closed" and
         // "can't reach the garage" at the same time. One leaves the last
         // reading standing; the other means we know nothing at all.
-        assertTrue(BridgeOpener(unreachable).pulse(Pulse("open")) is Reply.Unreachable)
-        assertTrue(BridgeOpener(refused).pulse(Pulse("open")) is Reply.Refused)
+        assertTrue(BridgeOpener(unreachable, DOOR).pulse(Pulse("open")) is Reply.Unreachable)
+        assertTrue(BridgeOpener(refused, DOOR).pulse(Pulse("open")) is Reply.Refused)
     }
 
     @Test
     fun `it is named for people, not addressed`() {
         // "can't reach 192.168.1.126" tells a driver nothing they can
         // act on, and puts a home network's layout on a car's screen.
-        assertEquals("the garage", BridgeOpener(FakeBridge()).name)
+        assertEquals("the garage", BridgeOpener(FakeBridge(), DOOR).name)
     }
 }

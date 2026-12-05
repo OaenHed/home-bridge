@@ -1,6 +1,7 @@
 package com.bradallan.garagedoor.config
 
 import com.bradallan.garagedoor.R
+import com.bradallan.garagedoor.net.KnownDevice
 import com.bradallan.garagedoor.press.Canvas
 import com.bradallan.garagedoor.press.Press
 // Aliased: the new press.Press is the state object, this is the
@@ -9,15 +10,15 @@ import com.bradallan.garagedoor.press.Press
 
 
 /**
- * The four settings every button has, plus the ability to build itself.
+ * The settings every button has, plus the ability to build itself.
  *
  * Implements all of HomeConfigurable so a subclass never writes the
- * plumbing: it supplies a default name and position, says what else it
- * needs through [deviceSettings], and builds its live device. Everything a
- * camera and a door lock have in common is already here.
+ * plumbing: it says what else it needs through [deviceSettings], and
+ * builds its live device. Everything a camera and a door lock have in
+ * common is already here.
  *
- * Note the split from the live control. This is the PERSISTED half - what
- * the owner named it, whether it is switched on, which slot it sits in -
+ * Note the split from the live control. This is the PERSISTED half -
+ * whether it is switched on, which slot it sits in, which icon it wears -
  * and it outlives every run of the app. A Control is the running half: it
  * is built once when the screen appears, holds whatever Press currently
  * speaks for the device, and goes away with the screen.
@@ -25,25 +26,70 @@ import com.bradallan.garagedoor.press.Press
  * The configuration is therefore the thing that may be read at any time,
  * and the Control is the thing that must never be rebuilt behind a press
  * that is still running.
+ *
+ * **The device itself comes from the bridge.** [known] is what the bridge
+ * said exists - an id, a name, a family - and this class holds only what
+ * is local to THIS screen: the slot, the icon, the geofence. Which is the
+ * right split, because a slot in a car's grid is nobody else's business
+ * and a door's name is not this app's to decide.
  */
 abstract class DeviceConfig(
-    id: String,
-    store: SettingsStore,
-    defaultName: String,
+    private val known: KnownDevice,
+    store: Preferences,
+    icons: List<IconChoice>,
+    /**
+     * Which icon this one starts with, read off its name by its kind -
+     * see DeviceKind.defaultIcon. A default and not a decision: the
+     * owner's pick is stored and wins from then on.
+     */
+    defaultIcon: String,
     defaultPosition: Int
-) : ConfigurableBase(id, store), HomeConfigurable {
+) : ConfigurableBase(known.id, store), HomeConfigurable {
 
-    private val nameSetting =
-        TextSetting(key("name"), R.string.setting_device_name, store, defaultName)
-
+    /**
+     * OFF until somebody says otherwise.
+     *
+     * The bridge's list is everything it CAN drive, which is not the
+     * same as everything this screen should hold - a house with four
+     * doors does not put all four in a car, and a simulated door used
+     * for testing has no business appearing in one at all. So a device
+     * that turns up is listed and not switched on, and the grid only
+     * ever holds what was chosen.
+     */
     private val enabledSetting =
-        ToggleSetting(key("enabled"), R.string.setting_device_enabled, store, fallback = true)
+        ToggleSetting(key("enabled"), R.string.setting_device_enabled, store, fallback = false)
+
+    /**
+     * What this client calls it - the bridge's name until told otherwise.
+     *
+     * The fallback IS the bridge's name, which makes the two agree by
+     * default and keeps the renaming done on the admin page flowing
+     * through to every client that never disagreed. Type something here
+     * and this client uses it; clear the box and it goes back to
+     * following the bridge, because a blank stored value reads as
+     * absent (see SettingsStore.text).
+     *
+     * Editable because this is the word spoken on every press - "Garage
+     * - Closed" - and the thing somebody wants to change is usually how
+     * their own car addresses them, not what the house calls the door.
+     * Nothing is keyed on it, here or anywhere: the id does that, which
+     * is exactly what makes a label safe to edit in two places.
+     */
+    private val nameSetting = TextSetting(
+        key = key("name"),
+        label = R.string.setting_device_name,
+        store = store,
+        fallback = known.name.ifBlank { known.id }
+    )
+
+    private val iconSetting =
+        IconSetting(key("icon"), R.string.setting_device_icon, store, icons, defaultIcon)
 
     private val positionKey = key("position")
 
     private val defaultSlot = defaultPosition
 
-    override val geofence: Geofence = Geofence(id, store)
+    override val geofence: Geofence = Geofence(known.id, store)
 
     override val name: String
         get() = nameSetting.value
@@ -58,6 +104,21 @@ abstract class DeviceConfig(
         get() = name
 
     /**
+     * The heading this device sits under, in the BRIDGE's words.
+     *
+     * Not derived from the kind here: the bridge already answers this
+     * (see IoTDevice.group_label) and deriving it a second time is two
+     * answers to one question, with this one being the stale half the
+     * day a family is renamed.
+     */
+    val groupLabel: String
+        get() = known.groupLabel.ifBlank { known.kind }
+
+    /** Whichever of its kind's icons the owner picked. */
+    override val glyph: Int
+        get() = iconSetting.glyph
+
+    /**
      * Position is moved rather than edited as a field, because a slot number
      * typed into a box can collide with another device's and there is no
      * sensible thing to do when it does. The settings screen hands out
@@ -68,14 +129,21 @@ abstract class DeviceConfig(
     }
 
     /**
-     * Final on purpose: name, enabled and the geofence appear on every
-     * device, in the same order, and a subclass cannot drop them.
+     * Final on purpose: the name, enabled, the icon and the geofence
+     * appear on every device, in the same order, and a subclass cannot
+     * drop them.
+     *
+     * The icon appears only where there is a choice to make. A kind that
+     * offers one picture would draw a picker with a single option in it,
+     * which is a row of screen saying "this is the only one".
      */
     final override fun settings(): List<Setting> {
-        return listOf(nameSetting, enabledSetting) + deviceSettings() + geofence.settings()
+        val icon = if (iconSetting.isWorthOffering) listOf(iconSetting) else emptyList()
+        return listOf(nameSetting, enabledSetting) + icon +
+            deviceSettings() + geofence.folded(store)
     }
 
-    /** Whatever this kind of device needs beyond the common four. */
+    /** Whatever this kind of device needs beyond the common ones. */
     protected abstract fun deviceSettings(): List<Setting>
 
     /**

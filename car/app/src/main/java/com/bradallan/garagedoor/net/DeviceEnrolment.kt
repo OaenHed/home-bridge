@@ -1,6 +1,7 @@
 package com.bradallan.garagedoor.net
 
 import android.util.Log
+import com.bradallan.garagedoor.diag.Trace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -50,7 +51,15 @@ sealed interface EnrolmentResult {
 class DeviceEnrolment(
     private val baseUrl: String,
     private val http: OkHttpClient = BridgeClient.defaultHttpClient(),
-    private val json: Json = Json { ignoreUnknownKeys = true }
+    private val json: Json = Json { ignoreUnknownKeys = true },
+    /**
+     * Recorded where it crosses the wire, exactly as a press is - see
+     * BridgeOpener. What is recorded is the ADDRESS and the outcome.
+     * Never the phrase, which is typed once and not stored anywhere,
+     * and never the token, which exists in the open for one instant on
+     * its way into settings.
+     */
+    private val trace: Trace? = null
 ) {
 
     suspend fun enrol(
@@ -82,13 +91,15 @@ class DeviceEnrolment(
         val body = fields.joinToString(",", "{", "}")
             .toRequestBody("application/json".toMediaType())
         val request = Request.Builder()
-            .url(address.trimEnd('/') + "/api/devices")
+            .url(address.trimEnd('/') + BridgeRoutes.CLIENTS)
             .post(body)
             .build()
 
+        trace?.note("enrol: $address as ${owner.ifBlank { "nobody" }}")
         try {
             http.newCall(request).execute().use { response ->
                 val payload = response.body?.string().orEmpty()
+                trace?.note("enrol -> ${response.code}")
                 when (response.code) {
                     201 -> parse(payload, label)
                     403 -> EnrolmentResult.Refused(
@@ -105,7 +116,12 @@ class DeviceEnrolment(
                 }
             }
         } catch (error: IOException) {
+            // The exception's own words, not ours. "Can't reach the
+            // garage" is what a driver needs; which IOException it was
+            // is what somebody diagnosing it needs, and a release build
+            // has no logcat to read it from.
             Log.w(TAG, "enrolment failed", error)
+            trace?.note("enrol -> failed, ${error.javaClass.simpleName}: ${error.message}")
             EnrolmentResult.Unreachable("Can't reach the garage")
         }
     }

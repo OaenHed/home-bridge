@@ -5,7 +5,10 @@ import pytest
 from conftest import FakeClock
 
 from garagebridge.api import create_app
+from garagebridge.catalogue import Catalogue
 from garagebridge.auth import TokenAuthenticator
+from garagebridge.declared import DeclaredDevices
+from garagebridge.drivers import DeviceTypes
 from garagebridge.enrolment import EnrolmentPolicy
 from garagebridge.activity import ActivityLog
 from garagebridge.phrase import EnrolmentPhrase
@@ -39,10 +42,12 @@ def client(controller: DoorController, tmp_path) -> httpx.AsyncClient:
     store.adopt("test", TOKEN)
     phrase = EnrolmentPhrase(tmp_path / "phrase.json")
     app = create_app(
-        controller, TokenAuthenticator(store), store,
+        Catalogue([controller]), TokenAuthenticator(store), store,
         EnrolmentPolicy(phrase=phrase), phrase,
         ActivityLog(tmp_path / "activity.json"),
         ExternalAddress(tmp_path / "external_address.json"),
+        DeviceTypes([]),
+        DeclaredDevices(tmp_path / "catalogue.json"),
     )
     return httpx.AsyncClient(
         # A house-network address. Without one the ASGI transport presents
@@ -66,13 +71,13 @@ async def test_health_needs_no_token(client):
 )
 async def test_door_endpoints_reject_bad_tokens(client, headers):
     async with client:
-        assert (await client.get("/api/door", headers=headers)).status_code == 401
-        assert (await client.post("/api/door/press", headers=headers)).status_code == 401
+        assert (await client.get("/api/door/garage", headers=headers)).status_code == 401
+        assert (await client.post("/api/door/garage/press", headers=headers)).status_code == 401
 
 
 async def test_door_reports_a_complete_status(client):
     async with client:
-        response = await client.get("/api/door", headers=AUTH)
+        response = await client.get("/api/door/garage", headers=AUTH)
 
     body = response.json()
     assert body["position"] == "closed"
@@ -87,7 +92,7 @@ async def test_door_reports_a_complete_status(client):
 
 async def test_press_returns_202_and_the_new_status(client):
     async with client:
-        response = await client.post("/api/door/press", headers=AUTH)
+        response = await client.post("/api/door/garage/press", headers=AUTH)
 
     assert response.status_code == 202
     body = response.json()
@@ -101,19 +106,26 @@ async def test_press_is_never_refused(client):
     """No 409 exists any more. A wall button does not argue."""
     async with client:
         for _ in range(5):
-            response = await client.post("/api/door/press", headers=AUTH)
+            response = await client.post("/api/door/garage/press", headers=AUTH)
             assert response.status_code == 202
             assert response.json()["result"] == "pressed"
 
 
-async def test_there_is_no_open_or_close_endpoint(client):
-    """Separate open/close would imply an intent the opener cannot be given."""
+async def test_there_is_no_open_or_close_verb(client):
+    """Separate open/close would imply an intent the opener cannot be given.
+
+    Spelt against a real door id. Now that the path carries one, bare
+    /api/door/open reads as a door CALLED "open" and answers 405 - a true
+    statement about the wrong thing. Asking the garage to open is the
+    assertion worth keeping.
+    """
     async with client:
-        assert (await client.post("/api/door/open", headers=AUTH)).status_code == 404
-        assert (await client.post("/api/door/close", headers=AUTH)).status_code == 404
+        for verb in ("open", "close"):
+            refused = await client.post(f"/api/door/garage/{verb}", headers=AUTH)
+            assert refused.status_code == 404
 
 
-async def test_home_returns_a_list_not_a_single_door(client):
+async def test_devices_returns_a_list_not_a_single_door(client):
     """The shape is plural even while the bridge knows one thing.
 
     The app has modelled a nine-slot section since the start and a door
@@ -121,11 +133,11 @@ async def test_home_returns_a_list_not_a_single_door(client):
     list would have to be rewritten the day the second device arrives;
     written against a list it simply renders two.
     """
-    response = await client.get(
-        "/api/home", headers={"X-Enrolment-Phrase": ""}
-    )
+    # An enrolled token, NOT the enrolment phrase. A car has to be able to
+    # draw its own tiles; the phrase guards changing things, not seeing
+    # them - see list_devices.
+    response = await client.get("/api/devices", headers=AUTH)
 
-    # Unclaimed bridge: the phrase is not yet required, so this is allowed.
     assert response.status_code == 200
     body = response.json()
     assert isinstance(body["devices"], list)
@@ -147,17 +159,17 @@ async def test_the_admin_page_is_served_on_the_house_network(client):
 
 async def test_claiming_then_requires_the_phrase_to_enrol(client):
     """The hole this closes: wifi access alone minting garage credentials."""
-    before = await client.post("/api/devices", json={"label": "no phrase yet"})
+    before = await client.post("/api/clients", json={"label": "no phrase yet"})
     assert before.status_code == 201, "unclaimed: the network alone decides"
 
     claimed = await client.post("/api/admin/claim", json={"phrase": "open sesame"})
     assert claimed.status_code == 201
 
-    after = await client.post("/api/devices", json={"label": "should fail"})
+    after = await client.post("/api/clients", json={"label": "should fail"})
     assert after.status_code == 403, "claimed: the phrase is now required"
 
     withPhrase = await client.post(
-        "/api/devices",
+        "/api/clients",
         json={"label": "ok", "challenge": "open sesame"},
     )
     assert withPhrase.status_code == 201
@@ -174,9 +186,9 @@ async def test_a_bridge_cannot_be_claimed_twice_over_http(client):
 async def test_listing_devices_needs_the_phrase_once_claimed(client):
     await client.post("/api/admin/claim", json={"phrase": "open sesame"})
 
-    assert (await client.get("/api/devices")).status_code == 403
+    assert (await client.get("/api/clients")).status_code == 403
     allowed = await client.get(
-        "/api/devices", headers={"X-Enrolment-Phrase": "open sesame"}
+        "/api/clients", headers={"X-Enrolment-Phrase": "open sesame"}
     )
     assert allowed.status_code == 200
 
@@ -190,13 +202,13 @@ async def test_the_log_can_name_who_pressed(client, caplog):
     import logging
 
     enrolled = await client.post(
-        "/api/devices", json={"label": "Pixel 7", "owner": "Anna"}
+        "/api/clients", json={"label": "Pixel 7", "owner": "Anna"}
     )
     token = enrolled.json()["token"]
 
     with caplog.at_level(logging.INFO, logger="garagebridge.api"):
         await client.post(
-            "/api/door/press", headers={"Authorization": f"Bearer {token}"}
+            "/api/door/garage/press", headers={"Authorization": f"Bearer {token}"}
         )
 
     assert any("Pixel 7 (Anna) pressed" in r.getMessage() for r in caplog.records)
@@ -205,21 +217,21 @@ async def test_the_log_can_name_who_pressed(client, caplog):
 async def test_a_device_with_no_owner_still_logs_its_label(client, caplog):
     import logging
 
-    enrolled = await client.post("/api/devices", json={"label": "Polestar 4"})
+    enrolled = await client.post("/api/clients", json={"label": "Polestar 4"})
     token = enrolled.json()["token"]
 
     with caplog.at_level(logging.INFO, logger="garagebridge.api"):
         await client.post(
-            "/api/door/press", headers={"Authorization": f"Bearer {token}"}
+            "/api/door/garage/press", headers={"Authorization": f"Bearer {token}"}
         )
 
     assert any("Polestar 4 pressed" in r.getMessage() for r in caplog.records)
 
 
 async def test_the_owner_is_listed(client):
-    await client.post("/api/devices", json={"label": "Pixel 7", "owner": "Anna"})
+    await client.post("/api/clients", json={"label": "Pixel 7", "owner": "Anna"})
 
-    listed = await client.get("/api/devices")
+    listed = await client.get("/api/clients")
 
     anna = [d for d in listed.json()["devices"] if d["label"] == "Pixel 7"][0]
     assert anna["owner"] == "Anna"
@@ -228,10 +240,10 @@ async def test_the_owner_is_listed(client):
 async def test_activity_can_be_filtered_to_one_device(client):
     """The point of the feature: "just the garage", without a grep."""
     enrolled = await client.post(
-        "/api/devices", json={"label": "Pixel 7", "owner": "Anna"}
+        "/api/clients", json={"label": "Pixel 7", "owner": "Anna"}
     )
     token = enrolled.json()["token"]
-    await client.post("/api/door/press", headers={"Authorization": f"Bearer {token}"})
+    await client.post("/api/door/garage/press", headers={"Authorization": f"Bearer {token}"})
 
     everything = await client.get("/api/activity")
     just_garage = await client.get("/api/activity?device=garage")
@@ -256,10 +268,10 @@ async def test_activity_needs_the_phrase_once_claimed(client):
 
 
 async def test_activity_is_newest_first(client):
-    enrolled = await client.post("/api/devices", json={"label": "one"})
+    enrolled = await client.post("/api/clients", json={"label": "one"})
     token = enrolled.json()["token"]
-    await client.post("/api/door/press", headers={"Authorization": f"Bearer {token}"})
-    await client.post("/api/door/press", headers={"Authorization": f"Bearer {token}"})
+    await client.post("/api/door/garage/press", headers={"Authorization": f"Bearer {token}"})
+    await client.post("/api/door/garage/press", headers={"Authorization": f"Bearer {token}"})
 
     events = (await client.get("/api/activity?device=garage")).json()["events"]
 
@@ -268,32 +280,32 @@ async def test_activity_is_newest_first(client):
 
 
 async def test_re_enrolling_over_http_retires_the_old_token(client):
-    first = await client.post("/api/devices", json={"label": "Pixel 7"})
+    first = await client.post("/api/clients", json={"label": "Pixel 7"})
     old = first.json()["token"]
 
     second = await client.post(
-        "/api/devices", json={"label": "Pixel 7", "replaces": old}
+        "/api/clients", json={"label": "Pixel 7", "replaces": old}
     )
     new = second.json()["token"]
 
     assert second.status_code == 201
     # The old one is dead, the new one works.
     assert (await client.get(
-        "/api/door", headers={"Authorization": f"Bearer {old}"})).status_code == 401
+        "/api/door/garage", headers={"Authorization": f"Bearer {old}"})).status_code == 401
     assert (await client.get(
-        "/api/door", headers={"Authorization": f"Bearer {new}"})).status_code == 200
+        "/api/door/garage", headers={"Authorization": f"Bearer {new}"})).status_code == 200
 
 
 async def test_an_unknown_replaces_value_does_not_block_enrolment(client):
     response = await client.post(
-        "/api/devices",
+        "/api/clients",
         json={"label": "Pixel 7", "replaces": "something-this-bridge-never-issued"},
     )
 
     assert response.status_code == 201
     token = response.json()["token"]
     assert (await client.get(
-        "/api/door", headers={"Authorization": f"Bearer {token}"})).status_code == 200
+        "/api/door/garage", headers={"Authorization": f"Bearer {token}"})).status_code == 200
 
 
 async def test_the_press_carries_its_own_hold(client, clock):
@@ -305,20 +317,20 @@ async def test_the_press_carries_its_own_hold(client, clock):
     """
     async with client:
         # Open it, and let it finish.
-        await client.post("/api/door/press", headers=AUTH, json={"intent": "open"})
+        await client.post("/api/door/garage/press", headers=AUTH, json={"intent": "open"})
         clock.advance(16)
-        await client.get("/api/door", headers=AUTH)
+        await client.get("/api/door/garage", headers=AUTH)
 
         # A habit press on an already-open door, asking for three seconds.
         held = await client.post(
-            "/api/door/press", headers=AUTH,
+            "/api/door/garage/press", headers=AUTH,
             json={"intent": "open", "holdSeconds": 3.0},
         )
         assert held.status_code == 409
 
         clock.advance(1.0)
         refused = await client.post(
-            "/api/door/press", headers=AUTH, json={"intent": "close"},
+            "/api/door/garage/press", headers=AUTH, json={"intent": "close"},
         )
         assert refused.status_code == 429
         body = refused.json()
@@ -332,17 +344,17 @@ async def test_the_press_carries_its_own_hold(client, clock):
 async def test_a_press_with_no_hold_locks_nothing(client, clock):
     """No floor. The bridge does not invent a pause nobody asked for."""
     async with client:
-        await client.post("/api/door/press", headers=AUTH, json={"intent": "open"})
+        await client.post("/api/door/garage/press", headers=AUTH, json={"intent": "open"})
         clock.advance(16)
-        await client.get("/api/door", headers=AUTH)
+        await client.get("/api/door/garage", headers=AUTH)
 
         first = await client.post(
-            "/api/door/press", headers=AUTH, json={"intent": "open"},
+            "/api/door/garage/press", headers=AUTH, json={"intent": "open"},
         )
         assert first.status_code == 409
 
         second = await client.post(
-            "/api/door/press", headers=AUTH, json={"intent": "close"},
+            "/api/door/garage/press", headers=AUTH, json={"intent": "close"},
         )
         assert second.status_code == 202
 
@@ -358,16 +370,16 @@ async def test_an_absurd_hold_cannot_wedge_the_door_shut(client, clock, absurd):
     garage against every client for as long as it likes.
     """
     async with client:
-        await client.post("/api/door/press", headers=AUTH, json={"intent": "open"})
+        await client.post("/api/door/garage/press", headers=AUTH, json={"intent": "open"})
         clock.advance(16)
-        await client.get("/api/door", headers=AUTH)
+        await client.get("/api/door/garage", headers=AUTH)
 
         await client.post(
-            "/api/door/press", headers=AUTH,
+            "/api/door/garage/press", headers=AUTH,
             json={"intent": "open", "holdSeconds": absurd},
         )
         again = await client.post(
-            "/api/door/press", headers=AUTH, json={"intent": "close"},
+            "/api/door/garage/press", headers=AUTH, json={"intent": "close"},
         )
         assert again.status_code == 202, f"{absurd!r} should lock nothing"
 
@@ -375,17 +387,17 @@ async def test_an_absurd_hold_cannot_wedge_the_door_shut(client, clock, absurd):
 async def test_the_ceiling_admits_everything_reasonable(client, clock):
     """Ten is allowed; only past it is refused."""
     async with client:
-        await client.post("/api/door/press", headers=AUTH, json={"intent": "open"})
+        await client.post("/api/door/garage/press", headers=AUTH, json={"intent": "open"})
         clock.advance(16)
-        await client.get("/api/door", headers=AUTH)
+        await client.get("/api/door/garage", headers=AUTH)
 
         await client.post(
-            "/api/door/press", headers=AUTH,
+            "/api/door/garage/press", headers=AUTH,
             json={"intent": "open", "holdSeconds": 10.0},
         )
         clock.advance(9.0)
         held = await client.post(
-            "/api/door/press", headers=AUTH, json={"intent": "close"},
+            "/api/door/garage/press", headers=AUTH, json={"intent": "close"},
         )
         assert held.status_code == 429
         assert held.json()["secondsRemaining"] == pytest.approx(1.0)

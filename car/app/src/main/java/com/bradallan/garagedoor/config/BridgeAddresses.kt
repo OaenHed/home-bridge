@@ -30,7 +30,7 @@ import com.bradallan.garagedoor.net.BridgeClient
  * remembers whichever actually answered, so the cold order only matters
  * once. See its own notes on why a refusal never fails over.
  */
-class BridgeAddresses(store: SettingsStore, keyOf: (String) -> String) {
+class BridgeAddresses(store: Preferences, keyOf: (String) -> String) {
 
     /**
      * Still `section.address`, deliberately.

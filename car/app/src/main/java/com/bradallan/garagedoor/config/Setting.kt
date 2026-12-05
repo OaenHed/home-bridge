@@ -50,7 +50,7 @@ interface Setting {
 abstract class SettingBase(
     override val key: String,
     @StringRes override val label: Int,
-    protected val store: SettingsStore
+    protected val store: Preferences
 ) : Setting
 
 /**
@@ -62,7 +62,7 @@ abstract class SettingBase(
 class TextSetting(
     key: String,
     @StringRes label: Int,
-    store: SettingsStore,
+    store: Preferences,
     private val fallback: String = "",
     @StringRes private val hint: Int? = null,
     private val secret: Boolean = false,
@@ -81,12 +81,39 @@ class TextSetting(
     @StringRes private val placeholder: Int? = null
 ) : SettingBase(key, label, store) {
 
+    /**
+     * Observable, and held by the setting rather than by its editor.
+     *
+     * The same fix ToggleSetting's own comment describes, and it was
+     * missing here for the same reason it was missing there: the editor
+     * kept a remembered copy and wrote through to the store, so the
+     * value had two homes. Anything ELSE reading the setting carried on
+     * seeing what was stored when it last composed.
+     *
+     * That is what left Enrol greyed out beside a perfectly good
+     * address: the button's enabled state is read from this, the Row it
+     * sits in composed once while the box was empty, and typing into
+     * the box recomposed the box and nothing else. Reading this from a
+     * composable now subscribes it, so the button wakes up on the
+     * keystroke that makes it usable.
+     *
+     * Blank still means absent - see SettingsStore.text - so clearing a
+     * box shows what it falls back to instead of sitting empty. That is
+     * visible rather than hidden, which is the point: a device name
+     * cleared to nothing IS the bridge's name.
+     */
+    private val state = mutableStateOf(store.text(key, fallback))
+
     val value: String
-        get() = store.text(key, fallback)
+        get() = state.value
 
     /** Set from outside the editor - see SectionConfig.adoptToken. */
     fun set(value: String) {
+        // The store first: it is the durable answer, and the state is
+        // its echo. Read back through the store so the blank-means-
+        // absent rule lives in one place.
         store.putText(key, value)
+        state.value = store.text(key, fallback)
     }
 
     @Composable
@@ -116,13 +143,9 @@ class TextSetting(
             )
             return
         }
-        var current by remember { mutableStateOf(value) }
         OutlinedTextField(
-            value = current,
-            onValueChange = {
-                current = it
-                store.putText(key, it)
-            },
+            value = value,
+            onValueChange = { set(it) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = { Text(stringResource(label)) },
@@ -156,7 +179,7 @@ class TextSetting(
 class ToggleSetting(
     key: String,
     @StringRes label: Int,
-    store: SettingsStore,
+    store: Preferences,
     private val fallback: Boolean = true
 ) : SettingBase(key, label, store) {
 

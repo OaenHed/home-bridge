@@ -1,0 +1,39 @@
+<!-- One bay of a wider garage, in the middle of the opening. Which door this
+     is, not what it is doing - state is the colour, as everywhere else.
+     Same roof and walls as ic_garage_outline so a row of them reads as
+     one garage with the doors in different places. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="#EEEEF0">
+
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M2.5,10.2 L12,4.2 L21.5,10.2" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M5,10.6 V20 M19,10.6 V20 M4,20 H20" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M9,20 V12 H15 V20" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.1"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M9.8,14.6 H14.2 M9.8,17.3 H14.2" />
+</vector>

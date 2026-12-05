@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass
 
 from .doorstate import DoorPosition
+from .iot import ProbeResult
 
 
 class DeviceUnreachable(Exception):
@@ -47,6 +48,34 @@ class DoorDevice(abc.ABC):
         door the switch calls not-closed does nothing at all. Callers that
         want a guaranteed pulse must pick the intent that contradicts the
         sensor; see DoorController.press.
+        """
+
+    async def probe(self) -> ProbeResult:
+        """Whether this piece of hardware is there, asked now.
+
+        Concrete, and written in terms of `read` because every door
+        device has one: if the sensor answers, the thing is on the
+        network, signed for correctly and talking. An implementation
+        with a better question - one that can also check the channel it
+        was given actually exists - overrides this.
+
+        Never raises. Unreachable is the answer.
+        """
+        try:
+            await self.read()
+        except DeviceUnreachable as error:
+            return ProbeResult(False, str(error))
+        return ProbeResult(True, "answered")
+
+    async def aclose(self) -> None:
+        """Release whatever this was holding open. Nothing, by default.
+
+        Concrete rather than abstract so that having nothing to release is
+        an ordinary answer a device gives for itself - the simulator holds
+        no socket and inherits this unchanged. The alternative was the
+        owner probing for a closer with getattr before daring to call one,
+        which is a type check in disguise and goes wrong silently the day
+        somebody renames the method.
         """
 
 

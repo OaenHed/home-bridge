@@ -5,9 +5,11 @@ package com.bradallan.garagedoor.config
  *
  * Four things, and every device has all four whether or not it cares:
  *
- *   name       what the owner calls it, and the word a toast opens with -
- *              "Garage - Closed". The reason this is settable at all is
- *              that "Open" alone is ambiguous once nine things can say it
+ *   name       what it is called, and the word a toast opens with -
+ *              "Garage - Closed". The BRIDGE owns it: it is a label, it
+ *              is editable on the admin page, and nothing is keyed off
+ *              it. A client that stored its own would be a second name
+ *              for one door with nothing obliging the two to agree
  *   enabled    whether it takes a slot and answers a press
  *   position   which slot, counted from the top left
  *   geofence   where it is and how near you must be. A skeleton; see

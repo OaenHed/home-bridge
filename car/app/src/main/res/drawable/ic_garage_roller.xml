@@ -1,0 +1,31 @@
+<!-- A roller shutter: the same opening, slatted. Four close lines rather
+     than two wide panels, which is the thing that tells it apart from
+     ic_garage_outline at tile size. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="#EEEEF0">
+
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M2.5,10.2 L12,4.2 L21.5,10.2" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M5,10.6 V20 M19,10.6 V20 M4,20 H20" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.1"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M8,12.8 H16 M8,14.8 H16 M8,16.8 H16 M8,18.8 H16" />
+</vector>

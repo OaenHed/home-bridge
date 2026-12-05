@@ -35,16 +35,25 @@ them will waste your afternoon:**
 
 The first is a safety check. The second is how a position-based API is made
 to act like a button. They are unrelated.
+
+**Where this sits.** It is one implementation of GarageDoor (garagedoor.py)
+and currently the only one - specifically, the implementation for an opener
+whose position must be INFERRED: one reed switch reporting fully-closed, a
+relay that pulses, and a stopwatch. None of that is in the interface, so an
+opener that reports its own position implements GarageDoor directly and
+inherits none of this. What varies by brand is smaller still and sits one
+rung below, behind DoorDevice - read the switch, throw the relay - which is
+the only part the Meross MSG100 supplies.
 """
 
 from __future__ import annotations
 
 import asyncio
-import enum
 import logging
-from dataclasses import dataclass
 
 from .device import Clock, DeviceUnreachable, DoorDevice
+from .garagedoor import GarageDoor, PressOutcome, PressResult
+from .iot import ProbeResult
 from .doorstate import Direction, DoorPosition, DoorStatus, Interruption, NextAction
 
 
@@ -52,68 +61,27 @@ from .doorstate import Direction, DoorPosition, DoorStatus, Interruption, NextAc
 # before anybody could read the screen saying it was moving.
 MIN_TRAVEL_SECONDS = 1.0
 
-
-class PressResult(enum.Enum):
-    PRESSED = "pressed"
-    OFFLINE = "offline"
-    # The press declared an intent the door disagreed with. Nothing was
-    # pulsed. Pressing again goes through - see Interruption.
-    INTERRUPTED = "interrupted"
-    # A press that arrived during the hold an interruption opened. Nothing
-    # was pulsed and nothing was queued.
-    #
-    # This is a SEPARATE result from INTERRUPTED because it answers a
-    # different question. Interrupted means "the door is not what you
-    # think". Held means "you have already been told that, and the pause
-    # is not over". A client that cannot tell them apart cannot say
-    # anything useful about either.
-    HELD = "held"
+# How long past the expected arrival before a close that has not landed
+# is called a failure. The bridge's own tolerance rather than a fact
+# about any door, which is why the Add form does not ask for it - see
+# DOOR_FIELDS. One spelling, here, so a driver honouring a figure that
+# IS on file falls back to the same number this class would have used.
+DEFAULT_CLOSE_GRACE_SECONDS = 5.0
 
 
-@dataclass(frozen=True)
-class PressOutcome:
-    result: PressResult
-    status: DoorStatus
-    interruption: Interruption | None = None
-    # Seconds left on the hold, for a HELD outcome. The client shows this
-    # rather than counting down a copy of its own - the hold is the
-    # bridge's rule, so the bridge is the only thing entitled to say when
-    # it ends.
-    seconds_remaining: float = 0.0
-
-    @property
-    def http_status(self) -> int:
-        if self.result is PressResult.OFFLINE:
-            return 503
-        if self.result is PressResult.INTERRUPTED:
-            # Not an error: the request was understood and deliberately not
-            # performed. 409 says the state conflicts with the premise.
-            return 409
-        if self.result is PressResult.HELD:
-            # 429 rather than another 409: the premise has not changed
-            # since the 409 that preceded it, only the clock has. "Too
-            # many requests" is exactly what this is, and Retry-After is
-            # the standard way to say how long - see seconds_remaining.
-            return 429
-        return 202
-
-    def as_json(self) -> dict:
-        body = {"result": self.result.value, "door": self.status.as_json()}
-        if self.interruption is not None:
-            body["interrupt"] = self.interruption.as_json()
-        if self.result is PressResult.HELD:
-            body["secondsRemaining"] = round(self.seconds_remaining, 2)
-        return body
-
-
-class DoorController:
+class DoorController(GarageDoor):
     def __init__(
         self,
         device: DoorDevice,
         clock: Clock,
+        # Identity, defaulted so every existing caller and test keeps
+        # working unchanged. A bridge with one door never had to name it,
+        # and naming it now would be churn for nothing.
+        identifier: str = "garage",
+        name: str = "Garage",
         open_seconds: float = 12.0,
         close_seconds: float = 11.0,
-        close_grace_seconds: float = 5.0,
+        close_grace_seconds: float = DEFAULT_CLOSE_GRACE_SECONDS,
         offline_after_failures: int = 3,
         # Two minutes, not thirty seconds. The offer has to survive
         # somebody reading a warning, deciding, and reaching for the
@@ -124,6 +92,8 @@ class DoorController:
     ) -> None:
         self._device = device
         self._clock = clock
+        self._identifier = identifier
+        self._name = name
         self._open_seconds = open_seconds
         self._close_seconds = close_seconds
         self._close_grace_seconds = close_grace_seconds
@@ -157,6 +127,44 @@ class DoorController:
         # it is being held, rather than a bare refusal. The caller may be
         # a different client from the one that was told the first time.
         self._held_interruption: Interruption | None = None
+
+    # -- identity, the part every device shares ---------------------------
+    #
+    # `kind` is not here: the family fixes it, so a door cannot be
+    # catalogued as anything else. See GarageDoor.kind. Nor is `report` -
+    # every garage door answers with a DoorStatus, which is the family's
+    # decision and not this class's.
+
+    @property
+    def identifier(self) -> str:
+        return self._identifier
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    async def probe(self) -> ProbeResult:
+        """Ask the hardware, which is the only thing that knows.
+
+        Passed straight down rather than answered from what this class
+        believes. `online` here is an accumulation - it goes false after
+        several failures and stays false until something succeeds - and
+        a probe is a fresh question, not a summary of recent history.
+        Somebody who has just corrected an address wants to know about
+        now, not about the last three minutes.
+        """
+        return await self._device.probe()
+
+    async def aclose(self) -> None:
+        """Let go of whatever hardware this door was holding.
+
+        The controller owns its device, so closing it is its own business
+        rather than something the composition root reaches in to do. The
+        device is simply asked - not inspected for whether it can be, which
+        is a type check wearing a getattr. A device with nothing to release
+        says so by inheriting DoorDevice's own answer.
+        """
+        await self._device.aclose()
 
     # -- what the car is told ---------------------------------------------
 
@@ -620,11 +628,8 @@ class DoorController:
         # No idea which way it went. Say so; the sensor may rescue us.
         self._move_to(DoorPosition.UNKNOWN, Direction.NONE)
 
-    async def run_polling(self, interval_seconds: float) -> None:
-        """Keep `status` warm so the car gets an instant answer."""
-        while True:
-            try:
-                await self.refresh()
-            except Exception:
-                self._log.exception("poll failed")
-            await asyncio.sleep(interval_seconds)
+    # Polling used to live here as run_polling. It moved to the service,
+    # which now keeps every device warm through report() rather than
+    # doors through refresh() - a loop that calls "tell me about
+    # yourself" on a schedule needs to know nothing about what it is
+    # calling, so a lock or a camera is polled by the same three lines.

@@ -1,5 +1,6 @@
 package com.bradallan.garagedoor.config
 
+import com.bradallan.garagedoor.net.KnownDevice
 import com.bradallan.garagedoor.press.Appearance
 import com.bradallan.garagedoor.press.Canvas
 import com.bradallan.garagedoor.press.Inert
@@ -10,21 +11,42 @@ import com.bradallan.garagedoor.R
 // path does - see garage.Pulse, which already describes it better.
 
 /**
- * The sample lock's configuration.
+ * Locks, as far as this app can draw them - which is not far.
+ *
+ * Registered so that a bridge reporting a lock gets a button rather than
+ * silence. It has no controller: the bridge has no lock family yet, and
+ * the day it grows one this is where the real thing is wired in.
+ */
+class DoorLockKind(private val store: Preferences) : DeviceKind {
+
+    override val kind: String = "lock"
+
+    /** One picture, so no picker appears. See DeviceConfig.settings. */
+    override val icons: List<IconChoice> = listOf(
+        IconChoice("padlock", R.drawable.ic_lock_outline, R.string.icon_lock_padlock)
+    )
+
+    override fun configure(known: KnownDevice, defaultPosition: Int): DeviceConfig {
+        return DoorLockConfig(known, store, icons, defaultIcon(known).key, defaultPosition)
+    }
+}
+
+/**
+ * A lock's configuration.
  *
  * Its device-specific settings are deliberately about EXERCISING the
  * interface rather than about a lock: a fault you can turn on, and a
- * withhold-while-driving you can turn on. Both reach states the garage door
- * cannot be made to reach on a desk, which is the entire reason this device
+ * withhold-while-driving you can turn on. Both reach states the garage
+ * door cannot be made to reach on a desk, which is the entire reason this
  * exists.
- *
- * Disable it in Settings and the section is back to one button. It is a
- * harness, not furniture.
  */
 class DoorLockConfig(
-    store: SettingsStore,
-    defaultName: String
-) : DeviceConfig(ID, store, defaultName, DEFAULT_POSITION) {
+    known: KnownDevice,
+    store: Preferences,
+    icons: List<IconChoice>,
+    defaultIcon: String,
+    defaultPosition: Int
+) : DeviceConfig(known, store, icons, defaultIcon, defaultPosition) {
 
     private val locked = ToggleSetting(
         key("locked"),
@@ -47,21 +69,8 @@ class DoorLockConfig(
         fallback = true
     )
 
-    override val glyph: Int = R.drawable.ic_lock_outline
-
     override fun deviceSettings(): List<Setting> {
         return listOf(locked, faulted, withheldWhileDriving)
-    }
-
-    /**
-     * The whole of its behaviour: remember what it was last told.
-     *
-     * Written through the same store the settings use, so toggling the
-     * button and toggling the Locked setting are the same act - which is
-     * what makes it a usable harness rather than two states that drift.
-     */
-    private fun toggle() {
-        store.putFlag(key("locked"), !locked.value)
     }
 
     /**
@@ -78,23 +87,5 @@ class DoorLockConfig(
                 pressable = false
             )
         )
-    }
-
-
-    private companion object {
-        /**
-         * Stable, and NOT to be tidied.
-         *
-         * Every setting this device owns is keyed off "frontdoor" -
-         * its name, whether it is enabled, its slot, its geofence.
-         * Renaming it would not migrate those, it would orphan
-         * them, and the owner's configuration would silently
-         * revert to defaults. It moved here from the deleted
-         * device class unchanged, for exactly that reason.
-         */
-        const val ID = "frontdoor"
-
-        /** Second slot. The garage was here first and is in daily use. */
-        const val DEFAULT_POSITION = 1
     }
 }

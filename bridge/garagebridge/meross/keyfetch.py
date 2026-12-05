@@ -27,9 +27,12 @@ CLOUD_REGIONS = {
     "ap": "https://iotx-ap.meross.com",
 }
 
+# Should never be seen: meross-iot is in requirements.txt and the deploy
+# installs it. It survives for somebody running from a checkout they
+# assembled by hand.
 _MISSING_DEPENDENCY = (
-    "fetch-key needs the meross-iot package, which is only used for this "
-    "one-time step:\n\n    pip install meross-iot\n"
+    "The Meross cloud login needs the meross-iot package, which this "
+    "install does not have. Redeploy, or: pip install meross-iot"
 )
 
 
@@ -68,47 +71,85 @@ def _describe(device) -> dict:
     }
 
 
-async def _fetch(email: str, password: str, api_base_url: str, show_key: bool) -> int:
+class KeyFetchError(Exception):
+    """The account could not be read. Safe to show; never carries the
+    password, which is not repeated anywhere once it has been used."""
+
+
+async def account_details(
+    email: str, password: str, region: str = "us"
+) -> tuple[str, list[dict]]:
+    """Log in to Meross's cloud and read the account key and its devices.
+
+    Shared by the CLI and by the admin page's fetch button, so there is
+    one implementation of a login rather than two that drift. It returns
+    rather than prints, which is what made it shareable.
+
+    **The password is used and dropped.** It is never stored, never
+    logged, and never put in an exception message - an error that echoed
+    a credential would end up in a journal somebody later pastes into a
+    bug report.
+    """
+    if not email or not password:
+        raise KeyFetchError("email and password are both required")
+
+    # No region asked for, by default. Meross runs three clouds and an
+    # account lives on exactly one of them, which is a thing nobody
+    # knows about their own account - so the three are tried in turn
+    # rather than made into a question with a wrong answer available.
+    # A named region short-circuits it.
+    if region:
+        if region.lower() not in CLOUD_REGIONS:
+            raise KeyFetchError(
+                f"unknown region {region!r} - choose one of: "
+                + ", ".join(CLOUD_REGIONS)
+            )
+        wanted = [CLOUD_REGIONS[region.lower()]]
+    else:
+        wanted = list(CLOUD_REGIONS.values())
+
     try:
         from meross_iot.http_api import MerossHttpClient
     except ImportError:
-        print(_MISSING_DEPENDENCY)
-        return 2
+        raise KeyFetchError(_MISSING_DEPENDENCY) from None
 
-    try:
-        client = await MerossHttpClient.async_from_user_password(
-            api_base_url=api_base_url, email=email, password=password
-        )
-    except TypeError:
-        # Older releases did not take api_base_url.
-        client = await MerossHttpClient.async_from_user_password(
-            email=email, password=password
+    client = None
+    for api_base_url in wanted:
+        try:
+            client = await MerossHttpClient.async_from_user_password(
+                api_base_url=api_base_url, email=email, password=password
+            )
+            break
+        except TypeError:
+            # Older releases did not take api_base_url.
+            client = await MerossHttpClient.async_from_user_password(
+                email=email, password=password
+            )
+            break
+        except Exception:
+            # Wrong cloud for this account, or wrong credentials. Either
+            # way the next one is worth trying; only the last failure is
+            # worth reporting.
+            continue
+
+    if client is None:
+        # Deliberately not the underlying exception text, which some
+        # versions build by echoing the request back at you - password
+        # included.
+        raise KeyFetchError(
+            "Meross would not accept that login. Check the email address "
+            "and password you use in the Meross app."
         )
 
     try:
         key = _read_key(client)
         if not key:
-            print("Logged in, but could not read the account key from this "
-                  "version of meross-iot. Report the version and this message.")
-            return 1
-
-        devices = [_describe(d) for d in await client.async_list_devices()]
-        garages = [d for d in devices if "msg" in d["type"].lower()]
-
-        print("\nMeross account key - this is a SECRET, treat it like a password:")
-        print(f'    device_key = "{key}"\n')
-
-        print("Devices on the account:")
-        for device in garages or devices:
-            print(f'    {device["name"]}   type={device["type"]}')
-            print(f'        device_uuid = "{device["uuid"]}"')
-
-        print(
-            "\nPut the key and the MSG100's uuid into config.toml alongside "
-            "its LAN address.\nGive the device a DHCP reservation first - if "
-            "its address moves, the bridge stops working."
-        )
-        return 0
+            raise KeyFetchError(
+                "Logged in, but could not read the account key from this "
+                "version of meross-iot."
+            )
+        devices = [_describe(device) for device in await client.async_list_devices()]
+        return key, devices
     finally:
         try:
             await client.async_logout()
@@ -116,9 +157,42 @@ async def _fetch(email: str, password: str, api_base_url: str, show_key: bool) -
             pass
 
 
+async def _fetch(email: str, password: str, region: str, show_key: bool) -> int:
+    """The command-line face of account_details: print what it returns."""
+    try:
+        key, devices = await account_details(email, password, region)
+    except KeyFetchError as problem:
+        print(problem)
+        return 2
+
+    # Openers first when there are any; everything on the account when
+    # there are not, because "no MSG100 found" is a result worth seeing
+    # rather than an empty list.
+    garages = [d for d in devices if "msg" in d["type"].lower()]
+
+    print()
+    if show_key:
+        print("Meross account key - this is a SECRET, treat it like a password:")
+        print(f'    device_key = "{key}"')
+    else:
+        # Off by default: a run that only needed a uuid should not put
+        # the one real credential into scrollback. --show-key asks for it.
+        print("Meross account key: found (pass --show-key to print it)")
+    print()
+
+    print("Devices on the account:")
+    for device in garages or devices:
+        print(f'    {device["name"]}   type={device["type"]}')
+        print(f'        device_uuid = "{device["uuid"]}"')
+
+    print()
+    print("Add the device on the admin page - its Devices found popup can")
+    print("fetch this key for you, so there is usually nothing to copy.")
+    return 0
+
+
 def run_fetch_key(region: str, show_key: bool = False) -> int:
-    api_base_url = CLOUD_REGIONS.get(region.lower())
-    if api_base_url is None:
+    if region.lower() not in CLOUD_REGIONS:
         print(f"unknown region '{region}' - choose one of: {', '.join(CLOUD_REGIONS)}")
         return 2
 
@@ -128,4 +202,4 @@ def run_fetch_key(region: str, show_key: bool = False) -> int:
         print("email and password are both required")
         return 2
 
-    return asyncio.run(_fetch(email, password, api_base_url, show_key))
+    return asyncio.run(_fetch(email, password, region, show_key))

@@ -19,5 +19,10 @@
          about itself - it is reporting about the car. -->
     <color name="polestar_disabled">#FF4A4C4F</color>
 
+    <!-- An opened device's panel. Lifted just off the page, which is all
+         a container has to do: say where one device's settings start and
+         the next device begins. -->
+    <color name="polestar_panel">#FF1C1F22</color>
+
     <color name="ic_launcher_background">#FFFAEF45</color>
 </resources>

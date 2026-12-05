@@ -2,6 +2,7 @@ package com.bradallan.garagedoor
 
 import com.bradallan.garagedoor.net.BridgeClient
 import com.bradallan.garagedoor.net.BridgeResult
+import com.bradallan.garagedoor.net.DirectoryResult
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -12,6 +13,9 @@ import org.junit.Before
 import org.junit.Test
 
 class BridgeClientTest {
+
+    /** Any id: what matters is that it reaches the path, not which. */
+    private val DOOR = "garage"
 
     private lateinit var server: MockWebServer
     private lateinit var client: BridgeClient
@@ -38,7 +42,7 @@ class BridgeClientTest {
     fun `read parses a bare status document`() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody(closedDoor))
 
-        val result = client.readDoor()
+        val result = client.readDoor(DOOR)
 
         assertTrue(result is BridgeResult.Ok)
         val status = (result as BridgeResult.Ok).status
@@ -49,10 +53,54 @@ class BridgeClientTest {
     }
 
     @Test
+    fun `the door asked for is the one in the path`() = runTest {
+        // The whole point of the id: one bridge, several doors. A client
+        // that dropped it would press whichever one the bridge guessed.
+        server.enqueue(MockResponse().setResponseCode(200).setBody(closedDoor))
+
+        client.readDoor("right-bay")
+
+        assertEquals("/api/door/right-bay", server.takeRequest().path)
+    }
+
+    @Test
+    fun `the device list is read out of the envelope`() = runTest {
+        // Every entry also carries its family's own vocabulary - a door's
+        // position, its labels - and none of it is read here. This is the
+        // directory: who exists, not what they are doing.
+        server.enqueue(MockResponse().setResponseCode(200).setBody(
+            """{"devices":[
+                 {"id":"garage","name":"Garage","kind":"door",
+                  "groupLabel":"Garage doors","position":"closed","label":"Closed"},
+                 {"id":"porch","name":"Porch camera","kind":"camera",
+                  "groupLabel":"Cameras","streaming":false}]}"""
+        ))
+
+        val answer = client.list()
+
+        assertTrue(answer is DirectoryResult.Ok)
+        val devices = (answer as DirectoryResult.Ok).devices
+        assertEquals(listOf("garage", "porch"), devices.map { it.id })
+        assertEquals(listOf("Garage", "Porch camera"), devices.map { it.name })
+        assertEquals(listOf("door", "camera"), devices.map { it.kind })
+        assertEquals("Garage doors", devices.first().groupLabel)
+        assertEquals("/api/devices", server.takeRequest().path)
+    }
+
+    @Test
+    fun `a listing the bridge will not give is refused, not empty`() = runTest {
+        // Empty would be indistinguishable from a bridge holding nothing,
+        // and the catalogue would then throw away a perfectly good list.
+        server.enqueue(MockResponse().setResponseCode(401))
+
+        assertTrue(client.list() is DirectoryResult.Refused)
+    }
+
+    @Test
     fun `every request carries the bearer token`() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody(closedDoor))
 
-        client.readDoor()
+        client.readDoor(DOOR)
 
         assertEquals("Bearer test-token", server.takeRequest().getHeader("Authorization"))
     }
@@ -66,11 +114,11 @@ class BridgeClientTest {
                "closeFailed":false,"secondsInPosition":0.0}}"""
         ))
 
-        val result = client.press(garagePress("open"))
+        val result = client.press(DOOR, garagePress("open"))
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/api/door/press", request.path)
+        assertEquals("/api/door/garage/press", request.path)
 
         assertTrue(result is BridgeResult.Ok)
         assertEquals("pressed", (result as BridgeResult.Ok).result)
@@ -87,9 +135,9 @@ class BridgeClientTest {
                "closeFailed":false,"secondsInPosition":0.0}}"""
         ))
 
-        val result = client.press(garagePress("open"))
+        val result = client.press(DOOR, garagePress("open"))
 
-        assertEquals("/api/door/press", server.takeRequest().path)
+        assertEquals("/api/door/garage/press", server.takeRequest().path)
         assertEquals("Stopped partway", (result as BridgeResult.Ok).status.label)
         assertEquals("Close", result.status.actionLabel)
     }
@@ -103,7 +151,7 @@ class BridgeClientTest {
                "closeFailed":false,"secondsInPosition":0.0}}"""
         ))
 
-        val result = client.press(garagePress("open"))
+        val result = client.press(DOOR, garagePress("open"))
 
         assertTrue(result is BridgeResult.Refused)
         assertEquals(false, (result as BridgeResult.Refused).status?.canPress)
@@ -113,7 +161,7 @@ class BridgeClientTest {
     fun `a bad token is reported plainly`() = runTest {
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"detail":"nope"}"""))
 
-        val result = client.readDoor()
+        val result = client.readDoor(DOOR)
 
         assertTrue(result is BridgeResult.Refused)
         assertTrue((result as BridgeResult.Refused).reason.contains("token"))
@@ -123,7 +171,7 @@ class BridgeClientTest {
     fun `a dead bridge is unreachable, not a crash`() = runTest {
         server.shutdown()
 
-        val result = client.readDoor()
+        val result = client.readDoor(DOOR)
 
         assertTrue(result is BridgeResult.Unreachable)
     }
@@ -143,7 +191,7 @@ class BridgeClientTest {
             "test-token"
         )
 
-        val result = failover.readDoor()
+        val result = failover.readDoor(DOOR)
 
         assertTrue("should have reached the live address", result is BridgeResult.Ok)
         assertEquals("closed", (result as BridgeResult.Ok).status.position)
@@ -163,9 +211,9 @@ class BridgeClientTest {
             "test-token"
         )
 
-        failover.readDoor()
+        failover.readDoor(DOOR)
         val before = System.currentTimeMillis()
-        failover.readDoor()
+        failover.readDoor(DOOR)
         val elapsed = System.currentTimeMillis() - before
 
         assertEquals(2, server.requestCount)
@@ -186,7 +234,7 @@ class BridgeClientTest {
             "wrong-token"
         )
 
-        val result = failover.readDoor()
+        val result = failover.readDoor(DOOR)
 
         assertTrue(result is BridgeResult.Refused)
         assertEquals("second address should not have been tried", 0, second.requestCount)
@@ -197,7 +245,7 @@ class BridgeClientTest {
     fun `no configured address is reported, not crashed`() = runTest {
         val none = BridgeClient(emptyList(), "test-token")
 
-        val result = none.readDoor()
+        val result = none.readDoor(DOOR)
 
         assertTrue(result is BridgeResult.Unreachable)
     }
@@ -213,6 +261,9 @@ class BridgeClientTest {
  * and recreating the activity could not fix it.
  */
 class BridgeClientCredentialsTest {
+
+    /** Any id: these tests are about the credential, not the door. */
+    private val DOOR = "garage"
 
     private lateinit var server: MockWebServer
 
@@ -236,13 +287,13 @@ class BridgeClientCredentialsTest {
         )
 
         server.enqueue(MockResponse().setResponseCode(200).setBody(CLOSED_DOOR))
-        client.readDoor()
+        client.readDoor(DOOR)
         assertEquals("Bearer before-enrolment", server.takeRequest().getHeader("Authorization"))
 
         token = "after-enrolment"
 
         server.enqueue(MockResponse().setResponseCode(200).setBody(CLOSED_DOOR))
-        client.readDoor()
+        client.readDoor(DOOR)
         assertEquals("Bearer after-enrolment", server.takeRequest().getHeader("Authorization"))
     }
 
@@ -253,13 +304,13 @@ class BridgeClientCredentialsTest {
 
         assertTrue(
             "no addresses should be unreachable, not a crash",
-            client.readDoor() is BridgeResult.Unreachable
+            client.readDoor(DOOR) is BridgeResult.Unreachable
         )
 
         addresses = listOf(server.url("/").toString())
         server.enqueue(MockResponse().setResponseCode(200).setBody(CLOSED_DOOR))
 
-        assertTrue(client.readDoor() is BridgeResult.Ok)
+        assertTrue(client.readDoor(DOOR) is BridgeResult.Ok)
     }
 
     private companion object {

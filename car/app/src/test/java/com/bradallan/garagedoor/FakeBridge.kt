@@ -20,8 +20,13 @@ class FakeBridge : GarageBridge {
     var lastIntent: String? = null
         private set
 
-    override suspend fun readDoor(): BridgeResult {
+    /** Which door the last call named, so a test can check it named one. */
+    var lastDeviceId: String? = null
+        private set
+
+    override suspend fun readDoor(deviceId: String): BridgeResult {
         reads++
+        lastDeviceId = deviceId
         return nextRead
     }
 
@@ -29,8 +34,9 @@ class FakeBridge : GarageBridge {
     var lastPress: Press? = null
         private set
 
-    override suspend fun press(press: Press?): BridgeResult {
+    override suspend fun press(deviceId: String, press: Press?): BridgeResult {
         presses++
+        lastDeviceId = deviceId
         lastPress = press
         lastIntent = press?.intent
         return nextCommand

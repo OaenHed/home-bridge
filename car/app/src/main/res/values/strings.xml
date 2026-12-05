@@ -37,17 +37,34 @@
     <string name="enrol_phrase_hide">Hide the phrase</string>
     <string name="enrol_working">Asking…</string>
     <string name="setting_device_name">Name</string>
+    <string name="setting_device_icon">Icon</string>
+    <!-- Icon names. Not shown: a screen reader reads them, and a picture
+         with no name cannot be used with one. -->
+    <string name="icon_door_left">Left bay</string>
+    <string name="icon_door_middle">Middle bay</string>
+    <string name="icon_door_right">Right bay</string>
+    <string name="icon_door_plain">Garage door</string>
+    <string name="icon_door_carport">Carport</string>
+    <string name="icon_lock_padlock">Padlock</string>
+    <!-- Looking for a bridge that is announcing itself on this network. -->
+    <string name="find_bridges">Find</string>
+    <string name="find_title">Bridges found</string>
+    <string name="find_none">Nothing answered on this network.</string>
+    <string name="find_select">Select</string>
+    <string name="find_already">in use</string>
     <string name="setting_device_enabled">Enabled</string>
     <!-- The sample device. Nothing behind it; see DoorLockDevice. -->
-    <string name="device_lock">Front door</string>
     <string name="setting_lock_locked">Locked</string>
     <string name="setting_lock_fault">Simulate a fault</string>
     <string name="setting_lock_parked">Withhold while driving</string>
     <string name="setting_assume_closed">Assume closed at startup</string>
+    <string name="setting_geofence_group">Geofence</string>
     <string name="setting_geofence_location">Location</string>
     <string name="setting_geofence_distance">Distance from (metres)</string>
     <string name="setting_geofence_override">Allow override when out of range</string>
     <string name="setting_geofence_challenge">You are not within normal range. Continue?</string>
+    <string name="device_expand">Show settings</string>
+    <string name="device_collapse">Hide settings</string>
     <string name="setting_move_up">Move up</string>
     <string name="setting_move_down">Move down</string>
     <string name="settings_not_configured">Enter the bridge address to begin.</string>

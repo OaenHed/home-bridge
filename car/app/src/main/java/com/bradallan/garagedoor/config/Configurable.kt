@@ -41,7 +41,7 @@ interface Configurable {
  */
 abstract class ConfigurableBase(
     override val id: String,
-    protected val store: SettingsStore
+    protected val store: Preferences
 ) : Configurable {
 
     protected fun key(field: String): String {

@@ -28,7 +28,7 @@ fun bridgeProperty(key: String, fallback: String): String {
 
 android {
     namespace = "com.bradallan.garagedoor"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.bradallan.garagedoor"
@@ -37,8 +37,22 @@ android {
         // Polestar 4 is API 33+, so this costs nothing there - it only
         // widens what we can test against.
         minSdk = 29
-        targetSdk = 35
-        versionCode = 1
+        // 36 because Play now refuses an upload that targets less -
+        // "must target at least API level 36". Nothing here wanted it;
+        // the deadline did.
+        //
+        // What it brings with it, and why it is survivable: Android 16
+        // stops honouring an opt-out of edge-to-edge, so the window
+        // draws under the status and navigation bars. Every screen here
+        // is a Scaffold that applies its own padding, which is the
+        // supported way through it - see MainActivity and
+        // SettingsActivity, both of which were already written that way.
+        targetSdk = 36
+        // 2, not 1. Play consumes a version code the moment a bundle
+        // is uploaded and never releases it again - discarding the
+        // draft does not give it back. The number is a sequence, not a
+        // description of the build.
+        versionCode = 2
         versionName = "0.1.0"
 
         buildConfigField(

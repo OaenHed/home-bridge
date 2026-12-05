@@ -1,5 +1,7 @@
 package com.bradallan.garagedoor.ui
 
+import android.content.Context
+import android.net.nsd.NsdManager
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -17,28 +19,37 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import android.os.Build
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -58,8 +70,13 @@ import com.bradallan.garagedoor.config.Configurable
 import com.bradallan.garagedoor.config.HomeConfig
 import com.bradallan.garagedoor.config.Setting
 import com.bradallan.garagedoor.net.DeviceEnrolment
+import com.bradallan.garagedoor.net.DirectoryResult
+import com.bradallan.garagedoor.net.FoundBridge
+import com.bradallan.garagedoor.net.NsdBridgeSearch
+import com.bradallan.garagedoor.net.SearchResult
 import com.bradallan.garagedoor.net.EnrolmentResult
 import kotlinx.coroutines.launch
+import com.bradallan.garagedoor.diag.BuildIdentity
 import com.bradallan.garagedoor.diag.TraceLog
 
 /**
@@ -102,6 +119,32 @@ private fun SettingsScreen(
     // positions themselves live in the store, not here.
     var revision by remember { mutableIntStateOf(0) }
 
+    // What the bridge holds, asked once when this screen opens.
+    //
+    // There is no button for it, deliberately. The groups below ARE the
+    // answer, and a control whose only effect is "that list might change"
+    // is a cache leaking onto the screen - nobody should have to know
+    // this app keeps one.
+    //
+    // Settings is the right place for the call: it is where somebody
+    // goes after adding a door, and it is not the home surface, which
+    // still makes no network call until something is pressed. A failure
+    // costs nothing - the stored list stands - so there is nothing to
+    // report and nothing to retry.
+    LaunchedEffect(Unit) {
+        if (config.section.isEnrolled) {
+            val before = config.catalogue.devices
+            if (config.catalogue.refresh() is DirectoryResult.Ok &&
+                config.catalogue.devices != before
+            ) {
+                // Rebuilt rather than patched: the groups were built from
+                // the list that just changed. Only when it CHANGED, or
+                // this would rebuild itself every time it opened.
+                onEnrolled()
+            }
+        }
+    }
+
     Scaffold { padding ->
         Column(
             modifier = Modifier
@@ -139,18 +182,39 @@ private fun SettingsScreen(
                     config.section,
                     beside = { setting ->
                         if (setting === config.section.addresses.lanSetting) {
+                            // Find, then enrol: the order somebody does
+                            // them in, and both belong to this address
+                            // rather than to the group.
+                            FindButton(config, onChosen = onEnrolled)
                             EnrolButton(config, onEnrolled = onEnrolled)
                         }
                     }
                 )
-                Diagnostics(config)
 
+                // Two lists, and the split is the whole arrangement.
+                //
+                // What is SWITCHED ON comes first, in slot order, under
+                // the section's own name - because that list is the
+                // grid, in the order the grid shows it. Ordering is only
+                // a question about these: a device that takes no slot
+                // has nowhere to be moved to, and an arrow beside one
+                // would appear to do nothing.
+                //
+                // Everything else sits below under a heading per family,
+                // in the bridge's own words, which is how you find the
+                // one to switch on. The headings come from the devices
+                // rather than from a table here, so a lock or a camera
+                // heads itself without this file learning a word.
                 val ordered = remember(revision) { config.devices }
-                ordered.forEachIndexed { index, device ->
-                    Group(device) {
-                        MoveControls(
+                val (shown, available) = ordered.partition { it.isEnabled }
+
+                if (shown.isNotEmpty()) {
+                    FamilyHeading(config.section.title)
+                    shown.forEachIndexed { index, device ->
+                        DeviceRow(
+                            device = device,
                             canMoveUp = index > 0,
-                            canMoveDown = index < ordered.size - 1,
+                            canMoveDown = index < shown.size - 1,
                             onUp = {
                                 config.moveUp(device)
                                 revision++
@@ -162,8 +226,143 @@ private fun SettingsScreen(
                         )
                     }
                 }
+
+                available.groupBy { it.groupLabel }.forEach { (label, family) ->
+                    FamilyHeading(label)
+                    family.forEach { device ->
+                        // No arrows. Position is which slot in the grid,
+                        // and these are not in it.
+                        DeviceRow(device = device)
+                    }
+                }
+
+                // Last, because it is the only thing here that is not
+                // configuration: it is a record of what already
+                // happened, and it belongs after the things that decide
+                // what happens next. It also grows - eighty lines of it
+                // - and anything below a panel that long is a thing
+                // nobody scrolls to.
+                Diagnostics(config)
             }
         }
+    }
+}
+
+/** One family's name, over the devices in it. */
+@Composable
+private fun FamilyHeading(label: String) {
+    Spacer(Modifier.height(20.dp))
+    Divider(color = colorResource(R.color.polestar_accent), thickness = 1.dp)
+    Spacer(Modifier.height(12.dp))
+    Text(
+        text = label.uppercase(),
+        style = MaterialTheme.typography.labelMedium,
+        color = colorResource(R.color.polestar_subtitle)
+    )
+}
+
+/**
+ * One device: an icon and a name, and everything else only if asked.
+ *
+ * Collapsed by DEFAULT, which is the difference between a list you can
+ * read and a page you scroll. A bridge with four doors on it used to
+ * mean four expanded groups of six fields, and the thing somebody came
+ * here to find - which door is which - was the part pushed off screen.
+ *
+ * The glyph says whether it is switched on: accent when it takes a slot
+ * in the grid, grey when it does not. That is the one fact worth having
+ * without opening anything, and it costs no space because the icon is
+ * there regardless.
+ */
+@Composable
+private fun DeviceRow(
+    device: com.bradallan.garagedoor.config.DeviceConfig,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
+    onUp: () -> Unit = {},
+    onDown: () -> Unit = {}
+) {
+    var open by remember(device.id) { mutableStateOf(false) }
+
+    Spacer(Modifier.height(4.dp))
+    // Open devices get a box; shut ones stay flat on the page.
+    //
+    // The name was being lost: a row with eight controls spilling out
+    // underneath it reads as eight controls, not as a device, and the
+    // next device's name arrived with nothing to say the first one had
+    // ended. A container says it without a word - the heading and the
+    // settings are visibly one thing, and everything outside it is not.
+    //
+    // Only when open, deliberately. Boxing all of them would be three
+    // boxes to look past on the way to the one that matters.
+    Column(
+        modifier = if (open) {
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(colorResource(R.color.polestar_panel))
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+        } else {
+            Modifier.fillMaxWidth()
+        }
+    ) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { open = !open }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(device.glyph),
+            contentDescription = null,
+            tint = colorResource(
+                if (device.isEnabled) {
+                    R.color.polestar_accent
+                } else {
+                    R.color.polestar_subtitle
+                }
+            ),
+            modifier = Modifier.size(28.dp)
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = device.name,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f)
+        )
+        // On the row itself, not inside the panel. Ordering is the one
+        // thing somebody does to several devices at once, and having to
+        // open each one to move it made a list of three doors into six
+        // taps and a lot of scrolling.
+        if (canMoveUp || canMoveDown) {
+            MoveControls(canMoveUp, canMoveDown, onUp, onDown)
+            // A gap, because three glyphs in a row with two of them
+            // pointing down is a row nobody can read. The pair moves the
+            // device; the single one opens it, and they are two
+            // different thoughts.
+            Spacer(Modifier.width(16.dp))
+        }
+        Icon(
+            if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            // The chevron is the only thing saying this opens, so it is
+            // the thing that has to be named for a screen reader.
+            contentDescription = stringResource(
+                if (open) R.string.device_collapse else R.string.device_expand
+            ),
+            tint = colorResource(R.color.polestar_subtitle)
+        )
+    }
+
+    if (!open) {
+        return@Column
+    }
+
+    device.settings().forEach { setting ->
+        Spacer(Modifier.height(12.dp))
+        setting.Editor()
+    }
+    Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -204,6 +403,16 @@ private fun Diagnostics(config: HomeConfig) {
             Text(stringResource(R.string.trace_clear))
         }
     }
+    // Which build wrote the lines below. The first question about any
+    // report is "which build?", and on a car there is no adb and no
+    // package screen to answer it with.
+    Text(
+        text = remember { BuildIdentity(context).describe() },
+        style = MaterialTheme.typography.bodySmall,
+        fontFamily = FontFamily.Monospace,
+        color = colorResource(R.color.polestar_title)
+    )
+    Spacer(Modifier.height(8.dp))
     if (lines.isEmpty()) {
         Text(
             text = stringResource(R.string.trace_empty),
@@ -272,7 +481,8 @@ private fun EnrolButton(config: HomeConfig, onEnrolled: () -> Unit) {
                 working = true
                 scope.launch {
                     val label = Build.MODEL.ifBlank { "this device" }
-                    val enrolment = DeviceEnrolment(config.section.addresses.lan)
+                    val enrolment =
+                        DeviceEnrolment(config.section.addresses.lan, trace = config.trace)
                     val replacing = config.section.token
                     val outcome = enrolment.enrol(label, phrase, owner, replacing)
                     when (outcome) {
@@ -287,6 +497,14 @@ private fun EnrolButton(config: HomeConfig, onEnrolled: () -> Unit) {
                             // gets typed wrong. Absent means keep what we
                             // had, not forget it.
                             config.section.addresses.adopt(outcome.publicAddress)
+                            // The one moment the bridge is known to be
+                            // reachable AND we hold a credential for it,
+                            // so the device list comes across without
+                            // anybody being told to press a second
+                            // button. Its answer is deliberately not
+                            // checked: enrolling worked, and a failure
+                            // here is the Devices button's business.
+                            config.catalogue.refresh()
                             working = false
                             onEnrolled()
                         }
@@ -308,6 +526,149 @@ private fun EnrolButton(config: HomeConfig, onEnrolled: () -> Unit) {
             }
         )
     }
+}
+
+/**
+ * Finds a bridge instead of somebody reading one off a screen.
+ *
+ * Typing an address is the one step in setting this up that nothing can
+ * check for a person: a typo produces "can't reach the garage", which
+ * looks exactly like a bridge that is down, and the person who made the
+ * typo is the one trying to diagnose it. The bridge announces itself on
+ * the LAN (see announce.py) and this asks.
+ *
+ * Only works at home, which is the only place it needs to: enrolment is
+ * refused from anywhere else anyway.
+ */
+@Composable
+private fun FindButton(config: HomeConfig, onChosen: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var working by remember { mutableStateOf(false) }
+    var found by remember { mutableStateOf<List<FoundBridge>?>(null) }
+
+    Spacer(Modifier.width(4.dp))
+    IconButton(
+        enabled = !working,
+        onClick = {
+            working = true
+            scope.launch {
+                val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
+                when (val answer = NsdBridgeSearch(nsd, config.trace).search()) {
+                    is SearchResult.Ok -> found = answer.bridges
+                    is SearchResult.Failed ->
+                        Toast.makeText(context, answer.message, Toast.LENGTH_LONG).show()
+                }
+                working = false
+            }
+        }
+    ) {
+        if (working) {
+            // The search runs for a fixed window whether or not anything
+            // answers, so there is always something to wait through.
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+                color = colorResource(R.color.polestar_accent)
+            )
+        } else {
+            Icon(
+                Icons.Filled.Search,
+                contentDescription = stringResource(R.string.find_bridges),
+                tint = colorResource(R.color.polestar_accent)
+            )
+        }
+    }
+
+    val bridges = found
+    if (bridges != null) {
+        FoundBridges(
+            bridges = bridges,
+            current = config.section.addresses.lan,
+            onDismiss = { found = null },
+            onSelect = { bridge ->
+                config.section.addresses.lanSetting.set(bridge.baseUrl)
+                found = null
+                // The field holds a remembered copy of what it was built
+                // with, so the screen is rebuilt rather than patched -
+                // the same thing enrolling does with the token.
+                onChosen()
+            }
+        )
+    }
+}
+
+/**
+ * What answered, always as a list - even when it is one.
+ *
+ * A single result is still shown and still has to be picked. Choosing
+ * for somebody is how an app quietly points a car at the neighbour's
+ * bridge, and a list of one is the cheapest possible way to say "this
+ * is what I found, is it yours".
+ */
+@Composable
+private fun FoundBridges(
+    bridges: List<FoundBridge>,
+    current: String,
+    onDismiss: () -> Unit,
+    onSelect: (FoundBridge) -> Unit
+) {
+    var picked by remember { mutableStateOf(bridges.firstOrNull()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.find_title)) },
+        text = {
+            if (bridges.isEmpty()) {
+                // The one case with nothing to list. Said here because an
+                // empty dialog is not an answer, and "nothing answered"
+                // is a real one: it usually means the wrong wifi.
+                Text(stringResource(R.string.find_none))
+            } else {
+                Column {
+                    bridges.forEach { bridge ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { picked = bridge }
+                        ) {
+                            RadioButton(
+                                selected = bridge == picked,
+                                onClick = { picked = bridge }
+                            )
+                            Column {
+                                Text(bridge.name)
+                                Text(
+                                    text = if (bridge.baseUrl == current) {
+                                        bridge.baseUrl + "  ·  " +
+                                            stringResource(R.string.find_already)
+                                    } else {
+                                        bridge.baseUrl
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colorResource(R.color.polestar_subtitle)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = picked != null,
+                onClick = { picked?.let(onSelect) }
+            ) {
+                Text(stringResource(R.string.find_select))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
 }
 
 /**
@@ -483,17 +844,25 @@ private fun MoveControls(
     onUp: () -> Unit,
     onDown: () -> Unit
 ) {
+    // ARROWS, not chevrons. The chevron beside them opens the device,
+    // and a row carrying a chevron-up, a chevron-down and a second
+    // chevron-down read as three of the same control - which is exactly
+    // what it looked like on a phone. An arrow has a shaft and says
+    // "move"; a chevron is a direction and says "there is more this
+    // way".
     Row {
         IconButton(onClick = onUp, enabled = canMoveUp) {
             Icon(
-                Icons.Filled.KeyboardArrowUp,
-                contentDescription = stringResource(R.string.setting_move_up)
+                Icons.Filled.ArrowUpward,
+                contentDescription = stringResource(R.string.setting_move_up),
+                modifier = Modifier.size(20.dp)
             )
         }
         IconButton(onClick = onDown, enabled = canMoveDown) {
             Icon(
-                Icons.Filled.KeyboardArrowDown,
-                contentDescription = stringResource(R.string.setting_move_down)
+                Icons.Filled.ArrowDownward,
+                contentDescription = stringResource(R.string.setting_move_down),
+                modifier = Modifier.size(20.dp)
             )
         }
     }

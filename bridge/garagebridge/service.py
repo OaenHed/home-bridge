@@ -14,6 +14,8 @@ import uvicorn
 import os
 from pathlib import Path
 
+from .adminpage import ADMIN_PATH, AdminPage
+from .announce import BridgeAnnouncement
 from .api import create_app
 from .external_address import ExternalAddress
 from .auth import TokenAuthenticator
@@ -21,65 +23,148 @@ from .activity import ActivityLog
 from .enrolment import EnrolmentPolicy
 from .phrase import EnrolmentPhrase
 from .tokens import TokenStore
-from .config import BridgeConfig
-from .controller import DoorController
-from .device import DoorDevice, SystemClock
-from .meross import MerossLanDoorDevice
-from .meross.discovery import FixedHost, MacTrackedHost
-from .simulated import SimulatedDoorDevice
+from .catalogue import Catalogue
+from .config import BridgeConfig, state_file
+from .declared import DeclaredDevices, specs_from_config
+from .device import SystemClock
+from .drivers import DeviceTypes, UnknownModel
+from .iot import IoTDevice
+from .meross.driver import MerossDoorDriver
+from .simulated import SimulatedDoorDriver
 
 LOGGER = logging.getLogger("garagebridge")
 
 
-def build_device(config: BridgeConfig, clock: SystemClock) -> DoorDevice:
-    if config.simulate:
-        LOGGER.warning("running against a SIMULATED door - no hardware will move")
-        # The simulator runs one speed; the open time is the one that
-        # matters, so use it.
-        return SimulatedDoorDevice(clock=clock, travel_seconds=config.open_seconds)
+def build_device_types(clock: SystemClock) -> DeviceTypes:
+    """Every product this build can drive, in the order a page offers them.
 
-    assert config.meross is not None  # guaranteed by BridgeConfig validation
+    The registry is written out here rather than filled in by import side
+    effects, so this list IS the answer to "what can this bridge control" -
+    readable, and replaceable by a test.
 
-    if config.meross.device_mac:
-        LOGGER.info(
-            "using Meross device at %s, tracking %s",
-            config.meross.host,
-            config.meross.device_mac,
-        )
-        address = MacTrackedHost(
-            host=config.meross.host,
-            mac=config.meross.device_mac,
-            logger=LOGGER.getChild("discovery"),
-        )
-    else:
-        LOGGER.info("using Meross device at %s", config.meross.host)
-        address = FixedHost(config.meross.host)
-
-    return MerossLanDoorDevice(
-        address=address,
-        device_key=config.meross.device_key,
-        device_uuid=config.meross.device_uuid,
-        channel=config.meross.channel,
-        logger=LOGGER.getChild("meross"),
+    Real hardware first, the simulator last. Somebody adding their actual
+    garage door should not have to scroll past a fake one.
+    """
+    return DeviceTypes(
+        [
+            MerossDoorDriver(clock, LOGGER),
+            SimulatedDoorDriver(clock, LOGGER),
+        ]
     )
+
+
+def build_catalogue(
+    types: DeviceTypes,
+    declared: DeclaredDevices,
+) -> Catalogue:
+    """Every declared device, built.
+
+    A device whose model this build does not know is LOGGED AND SKIPPED
+    rather than fatal. That happens when the code is rolled back under a
+    newer declaration file, and refusing to start would take every other
+    door down with the one that cannot be built.
+    """
+    devices: list[IoTDevice] = []
+    for spec in declared.devices:
+        try:
+            devices.append(types.build(spec))
+        except UnknownModel:
+            LOGGER.error(
+                "device %s names model %r, which this build cannot drive - skipped",
+                spec.identifier,
+                spec.model,
+            )
+    LOGGER.info(
+        "%d device(s): %s",
+        len(devices),
+        ", ".join(f"{d.identifier} ({d.kind})" for d in devices) or "none",
+    )
+    return Catalogue(devices)
+
+
+# build_door, build_meross_device and build_doors lived here and are gone.
+# Each of them read a DoorConfig, which is no longer where devices come
+# from: the owner declares them on the admin page, the declarations are
+# saved, and a driver builds each one (see build_catalogue above). The
+# address-resolution branch that used to be in build_meross_device now
+# sits in the Meross driver, beside the code that uses the address.
+
+
+async def keep_warm(device: IoTDevice, interval_seconds: float) -> None:
+    """Ask one device about itself, forever, on a schedule.
+
+    Written in terms of report() rather than a door's refresh(), so it
+    needs to know nothing about what it is polling - "tell me about
+    yourself" is the one question every device answers. It used to be
+    DoorController.run_polling, which meant polling was a thing only
+    doors could have.
+
+    The answer is discarded on purpose. The point is the side effect:
+    the door's inference moves on, and a close that failed while nobody
+    was watching reaches the journal when it happens rather than at the
+    next read. Nothing here is what a caller reads - every request takes
+    its own fresh reading.
+
+    A failure is logged and the loop continues. The next interval may
+    well succeed, and a poller that died on the first timeout would take
+    the journal's only unattended witness with it.
+    """
+    while True:
+        try:
+            await device.report()
+        except Exception:
+            LOGGER.exception("poll of %s failed", device.identifier)
+        await asyncio.sleep(interval_seconds)
 
 
 async def run(config: BridgeConfig) -> None:
+    # Said once, at startup, where somebody reading the journal to find
+    # out why a setting had no effect will find it.
+    for notice in config.notices:
+        LOGGER.warning("%s", notice)
+
     clock = SystemClock()
-    device = build_device(config, clock)
-    controller = DoorController(
-        device=device,
-        clock=clock,
-        open_seconds=config.open_seconds,
-        close_seconds=config.close_seconds,
-        close_grace_seconds=config.close_grace_seconds,
-        logger=LOGGER.getChild("door"),
-    )
+    types = build_device_types(clock)
+
+    # The devices the owner declared, and the ONLY source of them. This
+    # service never creates a device: not from config, not from a
+    # template, not from anything it carries. That is what makes removing
+    # one final - there is no second source that could put it back.
+    #
+    # An older config.toml is migrated by `python -m garagebridge
+    # import-doors`, which somebody runs. Doing it here at startup was
+    # wrong in a way worth remembering: it fired whenever this file was
+    # empty, and empty is also what a bridge looks like the moment its
+    # last door is deleted.
+    declared = DeclaredDevices(state_file(config, "catalogue.json"))
+
+    if config.doors:
+        LOGGER.warning(
+            "%s still declares %d door(s) in [[door]] sections, which are "
+            "NOT read - devices live in %s and are edited on the admin "
+            "page. Import them once with: python -m garagebridge "
+            "import-doors --store %s",
+            config.source_path or "the config file",
+            len(config.doors),
+            declared.path,
+            declared.path,
+        )
+
+    catalogue = build_catalogue(types, declared)
+    if not len(catalogue):
+        # Loud, because a bridge with no devices starts perfectly happily
+        # and then answers 404 to every press.
+        LOGGER.warning(
+            "no devices declared - add one on the admin page, or import "
+            "an older config with: python -m garagebridge import-doors "
+            "--store %s",
+            declared.path,
+        )
     # The shared token from config is adopted as an ordinary device entry
     # so that anything already holding it keeps working the moment this
     # starts matching against the store instead. Revoke it once every
     # device has enrolled.
-    store = TokenStore(_token_store_path(config))
+    store = TokenStore(state_file(config))
     store.adopt("legacy shared token", config.api_token)
     LOGGER.info("%d device token(s) enrolled", len(store.devices))
 
@@ -87,33 +172,52 @@ async def run(config: BridgeConfig) -> None:
     # install is read-only to the service on purpose, so a phrase in
     # config.toml could only ever be changed with sudo and a restart.
     phrase = EnrolmentPhrase(
-        _token_store_path(config).with_name("phrase.json"),
+        state_file(config, "phrase.json"),
         seed=config.enrol_challenge,
     )
     if phrase.is_claimed:
         LOGGER.info("enrolment requires the phrase")
     else:
-        LOGGER.info("bridge is UNCLAIMED - visit /admin on the house network")
+        LOGGER.info("bridge is UNCLAIMED - claim it on the admin page")
 
-    activity = ActivityLog(_token_store_path(config).with_name("activity.json"))
+    # Said at startup because "0.0.0.0:8420" is not something anybody can
+    # type into a browser, and the page is the first thing wanted after a
+    # deploy - to claim the bridge, enrol a device, or prune the ones that
+    # have accumulated. Logged next to the claim status, which is the line
+    # that most often sends somebody looking for it.
+    LOGGER.info(
+        "admin page: %s",
+        AdminPage(config.bind_host, config.bind_port, ADMIN_PATH).describe(),
+    )
+
+    # And said to the LAN, so that a client does not have to be told an
+    # address by hand - the one step in setting this up that nothing can
+    # check for a person. See announce.py; it never raises and never
+    # stops the bridge.
+    announcement = BridgeAnnouncement(config.bind_host, config.bind_port)
+    await announcement.start()
+
+    activity = ActivityLog(state_file(config, "activity.json"))
 
     # Where this bridge believes it can be reached from outside the house.
     # The port is set once from the admin page and persists; the IP is
     # never written by hand - see external_address.py for why only three
     # moments ever refresh it.
     external_address = ExternalAddress(
-        _token_store_path(config).with_name("external_address.json")
+        state_file(config, "external_address.json")
     )
     external_address.start_background_refresh()
 
     app = create_app(
-        controller,
+        catalogue,
         TokenAuthenticator(store),
         store,
         EnrolmentPolicy(list(config.enrol_networks), phrase),
         phrase,
         activity,
         external_address,
+        types,
+        declared,
     )
 
     server = uvicorn.Server(
@@ -129,7 +233,7 @@ async def run(config: BridgeConfig) -> None:
     # Polling is off by default, and the default is the right one.
     #
     # The controller reads the sensor at the top of every request - both
-    # GET /api/door and, crucially, before every press - so the reading
+    # GET /api/door/{id} and, crucially, before every press - so the reading
     # that any decision is made on is always fresh. A background loop on
     # top of that adds nothing a caller can observe; it only adds traffic
     # to an MSG100 that has already proven unreliable.
@@ -138,46 +242,28 @@ async def run(config: BridgeConfig) -> None:
     # noticed late, at the next read, rather than logged when it happens.
     # Nobody is looking, so nobody is told either way - but set
     # poll_seconds if you want that in the journal.
-    poller = None
+    # One loop per DEVICE when it is on at all: two openers are separate
+    # radios, and a single loop would have to pick an order and make the
+    # last one wait on the first. Over the catalogue rather than over the
+    # doors, so a lock added later is kept warm by the same three lines.
+    pollers = []
     if config.poll_seconds > 0:
         LOGGER.info("polling every %ss", config.poll_seconds)
-        poller = asyncio.create_task(controller.run_polling(config.poll_seconds))
+        pollers = [
+            asyncio.create_task(keep_warm(device, config.poll_seconds))
+            for device in catalogue.devices
+        ]
 
     try:
         LOGGER.info("listening on %s:%s", config.bind_host, config.bind_port)
         await server.serve()
     finally:
-        if poller is not None:
+        for poller in pollers:
             poller.cancel()
             try:
                 await poller
             except asyncio.CancelledError:
                 pass
-        closer = getattr(device, "aclose", None)
-        if closer is not None:
-            await closer()
+        await announcement.aclose()
+        await catalogue.aclose()
         await external_address.aclose()
-
-
-def _token_store_path(config: BridgeConfig) -> Path:
-    """Where the enrolled devices are kept.
-
-    Under systemd the install directory is read-only on purpose
-    (ProtectSystem=strict), so state cannot live beside the config. systemd
-    hands us a writable directory of our own in $STATE_DIRECTORY - that is
-    what StateDirectory= in the unit is for - and it survives redeploys,
-    which an install directory does not.
-
-    Outside systemd, beside the config file, which is what a developer
-    running this by hand expects.
-    """
-    if config.token_store:
-        return Path(config.token_store)
-
-    state = os.environ.get("STATE_DIRECTORY", "").split(":")[0]
-    if state:
-        return Path(state) / "devices.json"
-
-    if config.source_path:
-        return Path(config.source_path).resolve().parent / "devices.json"
-    return Path("devices.json")

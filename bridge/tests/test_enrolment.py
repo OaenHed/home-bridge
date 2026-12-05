@@ -138,7 +138,7 @@ def test_an_explicit_range_excludes_other_private_addresses():
     policy = EnrolmentPolicy(["192.168.1.0/24"])
 
     assert policy.permits("192.168.1.5") is True
-    assert policy.permits("192.168.1.5") is False
+    assert policy.permits("192.168.9.5") is False
     assert policy.permits("10.0.0.5") is False
 
 

@@ -24,6 +24,7 @@ import time
 import httpx
 
 from ..device import DeviceUnreachable, DoorDevice, SensorReading
+from ..iot import ProbeResult
 from ..doorstate import DoorPosition
 from .discovery import HostAddress
 from .protocol import (
@@ -39,6 +40,10 @@ from .protocol import (
 # contacted every few seconds within a minute or so.
 BACKOFF_BASE = 5.0
 BACKOFF_CEILING = 300.0
+
+# Said whenever nothing answers. One spelling, in one place, because it
+# is the first thing to check and the last thing people think of.
+SAME_NETWORK = "Ensure that it's on the same network as this device."
 
 
 class MerossLanDoorDevice(DoorDevice):
@@ -149,6 +154,60 @@ class MerossLanDoorDevice(DoorDevice):
                 detail = str(second_error) or type(second_error).__name__
                 self._note_failure()
                 raise DeviceUnreachable(f"http://{moved}/config: {detail}") from second_error
+
+    async def probe(self) -> ProbeResult:
+        """Is there an MSG100 at that address, answering to that key?
+
+        A better question than the inherited one, because it can separate
+        three failures that look identical from a press:
+
+            nothing answered        wrong address, or it is off
+            answered, bad channel   the one setting most often wrong
+            answered                the key signed correctly, so the
+                                    credential is right too
+
+        The cool-off is cleared first. Backoff exists to stop an
+        unreachable device being hammered by a service that cannot help
+        itself; somebody pressing a button to ask is not that, and
+        refusing to look because of what happened a minute ago is the
+        opposite of what they asked for. A failure here re-arms it.
+        """
+        self._quiet_until = 0.0
+        try:
+            response = await self._send(NAMESPACE_SYSTEM_ALL, "GET", {})
+        except DeviceUnreachable as error:
+            # The commonest cause by a distance, and the one somebody is
+            # least likely to think of while staring at an address they
+            # just checked: the Meross protocol is LAN-only, so the two
+            # machines have to be on the same network. A Pi on a wired
+            # subnet and an opener on the wifi will do this every time.
+            return ProbeResult(False, f"{error}. {SAME_NETWORK}")
+
+        host = self._address.current()
+        try:
+            read_garage_channel(response, self._channel)
+        except MerossProtocolError as error:
+            # It is there and it signed our request - the address and the
+            # key are both right - so say that rather than letting a
+            # channel mistake read as an unreachable device.
+            return ProbeResult(
+                False, f"answered at {host}, but {error}"
+            )
+        return ProbeResult(True, f"answered at {host}{self._described(response)}")
+
+    def _described(self, response: dict) -> str:
+        """Whatever the device said about itself that is worth repeating.
+
+        Best effort: the firmware version is the one field that has ever
+        mattered here - channel 0 and the System.All read path were both
+        established against a particular one - and a device that does not
+        offer it is not a problem worth reporting.
+        """
+        try:
+            system = response["payload"]["all"]["system"]
+            return f", firmware {system['firmware']['version']}"
+        except (KeyError, TypeError):
+            return ""
 
     async def read(self) -> SensorReading:
         """Read the sensor through Appliance.System.All, not GarageDoor.State.

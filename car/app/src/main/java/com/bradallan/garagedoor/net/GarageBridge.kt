@@ -12,7 +12,15 @@ import com.bradallan.garagedoor.ui.Press
  * an emulator.
  */
 interface GarageBridge {
-    suspend fun readDoor(): BridgeResult
+    /**
+     * [deviceId] is the bridge's id for the door, not its name.
+     *
+     * Carried on every call because one bridge answers for several
+     * doors now. It is the id and never the label: a door renamed on
+     * the admin page is the same door, and a client keyed on what it
+     * was called would lose it the moment somebody tidied the name.
+     */
+    suspend fun readDoor(deviceId: String): BridgeResult
 
     /**
      * One pulse, exactly like the wall button. There is still no open and
@@ -47,5 +55,5 @@ interface GarageBridge {
      * Zero means no pause at all. The bridge supplies no minimum of its
      * own - a client that wants the door locked for everyone says so.
      */
-    suspend fun press(press: Press?): BridgeResult
+    suspend fun press(deviceId: String, press: Press?): BridgeResult
 }

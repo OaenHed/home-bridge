@@ -66,11 +66,28 @@ class Geofence(
     }
 
     /**
+     * The same three, behind one line.
+     *
+     * A fence is set once, if ever, and three boxes belonging to it sat
+     * above the settings somebody actually opened a device to change.
+     * The store is only needed because a Setting has one; nothing here
+     * is written.
+     */
+    fun folded(store: Preferences): Setting {
+        return FoldedSettings(
+            key = locationSetting.key + ".panel",
+            label = R.string.setting_geofence_group,
+            store = store,
+            members = settings()
+        )
+    }
+
+    /**
      * A constructor rather than a factory, so every geofence stores its two
      * halves under the same field names without anyone having to remember
      * to call something.
      */
-    constructor(id: String, store: SettingsStore) : this(
+    constructor(id: String, store: Preferences) : this(
         TextSetting(
             key = "$id.geofence.location",
             label = R.string.setting_geofence_location,

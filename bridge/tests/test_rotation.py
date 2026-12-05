@@ -18,8 +18,11 @@ from conftest import FakeClock
 
 from garagebridge.activity import ActivityLog
 from garagebridge.api import create_app
+from garagebridge.catalogue import Catalogue
 from garagebridge.auth import TokenAuthenticator
 from garagebridge.controller import DoorController
+from garagebridge.declared import DeclaredDevices
+from garagebridge.drivers import DeviceTypes
 from garagebridge.enrolment import EnrolmentPolicy
 from garagebridge.external_address import ExternalAddress
 from garagebridge.phrase import EnrolmentPhrase
@@ -72,13 +75,15 @@ class Bridge:
         if port is not None:
             self.external.set_port(port)
         self.app = create_app(
-            controller,
+            Catalogue([controller]),
             TokenAuthenticator(self.store),
             self.store,
             EnrolmentPolicy(phrase=phrase),
             phrase,
             ActivityLog(tmp_path / "activity.json"),
             self.external,
+            DeviceTypes([]),
+            DeclaredDevices(tmp_path / "catalogue.json"),
         )
 
     def client(self, host="192.168.1.5") -> httpx.AsyncClient:
@@ -101,7 +106,7 @@ async def test_rotation_issues_a_different_token(controller, tmp_path):
     old = bridge.enrol()
 
     async with bridge.client() as client:
-        response = await client.post("/api/devices/rotate", headers=auth(old))
+        response = await client.post("/api/clients/rotate", headers=auth(old))
 
     assert response.status_code == 200
     fresh = response.json()["token"]
@@ -114,12 +119,12 @@ async def test_the_old_token_stops_working(controller, tmp_path):
 
     async with bridge.client() as client:
         fresh = (
-            await client.post("/api/devices/rotate", headers=auth(old))
+            await client.post("/api/clients/rotate", headers=auth(old))
         ).json()["token"]
 
         # The whole purpose: exactly one credential is live afterwards.
-        assert (await client.get("/api/door", headers=auth(old))).status_code == 401
-        assert (await client.get("/api/door", headers=auth(fresh))).status_code == 200
+        assert (await client.get("/api/door/garage", headers=auth(old))).status_code == 401
+        assert (await client.get("/api/door/garage", headers=auth(fresh))).status_code == 200
 
 
 async def test_rotation_keeps_who_the_device_is(controller, tmp_path):
@@ -129,7 +134,7 @@ async def test_rotation_keeps_who_the_device_is(controller, tmp_path):
     old = bridge.enrol(label="Polestar 4", owner="Brad")
 
     async with bridge.client() as client:
-        await client.post("/api/devices/rotate", headers=auth(old))
+        await client.post("/api/clients/rotate", headers=auth(old))
 
     live = [d for d in bridge.store.devices if not d.revoked]
     assert len(live) == 1
@@ -144,7 +149,7 @@ async def test_rotation_hands_back_the_current_addresses(controller, tmp_path):
 
     async with bridge.client() as client:
         body = (
-            await client.post("/api/devices/rotate", headers=auth(old))
+            await client.post("/api/clients/rotate", headers=auth(old))
         ).json()
 
     assert body["addresses"]["lan"] == LAN
@@ -166,9 +171,9 @@ async def test_rotation_carries_a_changed_public_address(controller, tmp_path):
     old = bridge.enrol()
 
     async with bridge.client() as client:
-        first = (await client.post("/api/devices/rotate", headers=auth(old))).json()
+        first = (await client.post("/api/clients/rotate", headers=auth(old))).json()
         second = (
-            await client.post("/api/devices/rotate", headers=auth(first["token"]))
+            await client.post("/api/clients/rotate", headers=auth(first["token"]))
         ).json()
 
     assert first["addresses"]["external"] == "http://198.51.100.7:45678"
@@ -185,8 +190,8 @@ async def test_rotation_does_not_want_the_enrolment_phrase(controller, tmp_path)
     old = bridge.enrol()
 
     async with bridge.client() as client:
-        rotated = await client.post("/api/devices/rotate", headers=auth(old))
-        enrolled = await client.post("/api/devices", json={"label": "a new thing"})
+        rotated = await client.post("/api/clients/rotate", headers=auth(old))
+        enrolled = await client.post("/api/clients", json={"label": "a new thing"})
 
     assert rotated.status_code == 200, "a live token on the LAN is enough"
     assert enrolled.status_code == 403, "but a NEW device still needs the phrase"
@@ -197,9 +202,9 @@ async def test_rotation_needs_a_live_token(controller, tmp_path):
 
     async with bridge.client() as client:
         assert (
-            await client.post("/api/devices/rotate", headers=auth("not-a-token"))
+            await client.post("/api/clients/rotate", headers=auth("not-a-token"))
         ).status_code == 401
-        assert (await client.post("/api/devices/rotate")).status_code == 401
+        assert (await client.post("/api/clients/rotate")).status_code == 401
 
 
 async def test_a_rotated_token_cannot_rotate_again(controller, tmp_path):
@@ -209,8 +214,8 @@ async def test_a_rotated_token_cannot_rotate_again(controller, tmp_path):
     old = bridge.enrol()
 
     async with bridge.client() as client:
-        await client.post("/api/devices/rotate", headers=auth(old))
-        again = await client.post("/api/devices/rotate", headers=auth(old))
+        await client.post("/api/clients/rotate", headers=auth(old))
+        again = await client.post("/api/clients/rotate", headers=auth(old))
 
     assert again.status_code == 401
 
@@ -225,8 +230,12 @@ async def test_rotation_is_refused_from_off_the_house_network(controller, tmp_pa
     bridge = Bridge(controller, tmp_path, httpx.Response(200, text="198.51.100.7"))
     old = bridge.enrol()
 
-    async with bridge.client(host="198.51.100.7") as client:
-        response = await client.post("/api/devices/rotate", headers=auth(old))
+    # Genuinely global, which is the whole condition being tested.
+    # The documentation ranges cannot stand in here: Python's ipaddress
+    # counts 198.51.100.0/24 and its siblings as PRIVATE, so a policy
+    # that admits the house network would admit them too.
+    async with bridge.client(host="8.8.8.8") as client:
+        response = await client.post("/api/clients/rotate", headers=auth(old))
 
     assert response.status_code == 403
 
@@ -237,7 +246,7 @@ async def test_rotation_works_with_no_remote_route_to_offer(controller, tmp_path
     old = bridge.enrol()
 
     async with bridge.client() as client:
-        response = await client.post("/api/devices/rotate", headers=auth(old))
+        response = await client.post("/api/clients/rotate", headers=auth(old))
 
     body = response.json()
     assert response.status_code == 200

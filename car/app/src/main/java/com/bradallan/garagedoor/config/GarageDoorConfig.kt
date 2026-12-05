@@ -6,6 +6,7 @@ import com.bradallan.garagedoor.garage.DoorLook
 import com.bradallan.garagedoor.garage.Looking
 import com.bradallan.garagedoor.garage.Pulses
 import com.bradallan.garagedoor.garage.SinglePress
+import com.bradallan.garagedoor.net.KnownDevice
 import com.bradallan.garagedoor.press.Canvas
 import com.bradallan.garagedoor.press.Press
 import com.bradallan.garagedoor.R
@@ -14,27 +15,39 @@ import com.bradallan.garagedoor.R
 // path does - see garage.Pulse, which already describes it better.
 
 /**
- * The garage door's configuration.
+ * One garage door's configuration.
  *
  * Most of the opener's tuning - travel time, close grace - deliberately
  * lives on the bridge, where the state machine that uses it lives, because
  * duplicating it here would create two sources of truth for one fact.
+ * The NAME is the exception, and deliberately: it is a label, it is what
+ * a toast says on every press, and a client is entitled to its own word
+ * for a door. It follows the bridge until somebody types otherwise.
  *
  * What belongs here instead is what this BUTTON believes, which is a
  * different thing from what the door is.
+ *
+ * There is nothing singular about it any more. The bridge says how many
+ * doors there are and one of these is built per door, each with its own
+ * opener pointed at its own id - see GarageDoorKind, which does the
+ * building, and BridgeOpener, which holds the id.
  */
 class GarageDoorConfig(
-    store: SettingsStore,
-    defaultName: String,
+    known: KnownDevice,
+    store: Preferences,
+    icons: List<IconChoice>,
+    defaultIcon: String,
+    defaultPosition: Int,
     /**
      * What this door is reached through.
      *
      * Handed in rather than built here, because the address and token
      * belong to the section and this class has no business knowing
-     * there is a Raspberry Pi involved at all.
+     * there is a Raspberry Pi involved at all. One per door: the
+     * controller IS the device, so two doors are two of these.
      */
     private val opener: OpenerController
-) : DeviceConfig(ID, store, defaultName, DEFAULT_POSITION) {
+) : DeviceConfig(known, store, icons, defaultIcon, defaultPosition) {
 
     /**
      * Whether a freshly started app draws the door shut without asking.
@@ -62,8 +75,6 @@ class GarageDoorConfig(
 
     val assumesClosedOnStart: Boolean
         get() = assumeClosed.value
-
-    override val glyph: Int = R.drawable.ic_garage_outline
 
     override fun deviceSettings(): List<Setting> {
         return listOf(assumeClosed)
@@ -106,21 +117,6 @@ class GarageDoorConfig(
 
 
     private companion object {
-        /**
-         * Stable, and NOT to be tidied.
-         *
-         * Every setting this device owns is keyed off "garage" -
-         * its name, whether it is enabled, its slot, its geofence.
-         * Renaming it would not migrate those, it would orphan
-         * them, and the owner's configuration would silently
-         * revert to defaults. It moved here from the deleted
-         * device class unchanged, for exactly that reason.
-         */
-        const val ID = "garage"
-
-        /** First slot: it was here first, and it is the one in daily use. */
-        const val DEFAULT_POSITION = 0
-
         /**
          * The beat after an interruption. Specified, not tuned, and the
          * same figure Pulses asks the controller to lock the door for -
