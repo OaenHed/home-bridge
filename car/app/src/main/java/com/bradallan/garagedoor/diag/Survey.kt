@@ -7,7 +7,12 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +89,31 @@ class Survey(
 
     var running: Boolean = false
         private set
+
+    /**
+     * The last sample, for a screen to watch.
+     *
+     * Compose state rather than a getter, so reading it subscribes -
+     * the same rule every setting here follows, and for the same
+     * reason: a value nothing is told about is a value nothing redraws
+     * for.
+     *
+     * It exists because of the walk this was built for. The log is
+     * written to a file and shown newest-first, but the panel does not
+     * refresh under its own steam, so somebody standing at the end of
+     * the road had no way to tell whether they had gone far enough to
+     * turn round.
+     */
+    val latest = mutableStateOf<Reading?>(null)
+
+    /** What one sample looks like to a screen. No coordinates. */
+    data class Reading(
+        val elapsed: String,
+        val provider: String,
+        val accuracyMetres: Float,
+        val metresFromStart: Int,
+        val lanReachable: Boolean?
+    )
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(fix: Location) = record(fix)
@@ -166,6 +196,7 @@ class Survey(
             return
         }
         running = false
+        latest.value = null
         try {
             val locations =
                 context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -193,6 +224,14 @@ class Survey(
             firstTrustedAt = since
         }
 
+        latest.value = Reading(
+            elapsed = clock(since),
+            provider = fix.provider ?: "?",
+            accuracyMetres = accuracy,
+            metresFromStart = metres,
+            lanReachable = lanReachable
+        )
+
         probe(since, metres)
 
         // Every other second. A fix a second for a ten-minute walk would
@@ -206,6 +245,35 @@ class Survey(
                 clock(since), fix.provider ?: "?", accuracy, metres, lanWord()
             )
         )
+    }
+
+    /**
+     * One short pulse. Not a notification: a notification while walking
+     * is a thing to be read, and this is a thing to be felt.
+     *
+     * Suppressed for the same reason start() is - VIBRATE is declared
+     * in the debug manifest and nowhere else, and the shipped app has
+     * no business asking for it. The try/catch is the real guard.
+     */
+    @SuppressLint("MissingPermission")
+    private fun buzz() {
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE)
+                    as VibratorManager
+                manager.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            }
+            vibrator.vibrate(
+                VibrationEffect.createOneShot(180, VibrationEffect.DEFAULT_AMPLITUDE)
+            )
+        } catch (missing: Exception) {
+            // A phone with no vibrator, or a build without the
+            // permission. The line in the log is the real record; this
+            // was only ever a convenience.
+        }
     }
 
     private fun lanWord(): String = when (lanReachable) {
@@ -240,6 +308,13 @@ class Survey(
                 false
             } catch (error: Exception) {
                 false
+            }
+            // A change, and only a change. Walking out of range is the
+            // moment somebody needs to know about without looking at a
+            // screen they are not carrying in front of them, and the
+            // same buzz on the way back says it is safe to stop.
+            if (lanReachable != null && lanReachable != reachable) {
+                buzz()
             }
             if (reachable && firstLanAt == null) {
                 firstLanAt = since

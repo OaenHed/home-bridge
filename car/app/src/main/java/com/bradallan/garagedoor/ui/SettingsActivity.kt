@@ -501,6 +501,34 @@ private fun SurveyButton(config: HomeConfig, onLine: () -> Unit) {
     }) {
         Text(if (running) "Stop survey" else "Survey")
     }
+
+    val reading = survey.latest.value
+    if (running && reading != null) {
+        // On screen rather than in the log, because the log does not
+        // refresh by itself and this is read while walking.
+        Text(
+            text = "%s  %s +/-%.0fm  %dm  %s".format(
+                reading.elapsed,
+                reading.provider,
+                reading.accuracyMetres,
+                reading.metresFromStart,
+                when (reading.lanReachable) {
+                    true -> "in range"
+                    false -> "OUT OF RANGE"
+                    null -> "lan ?"
+                }
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            color = colorResource(
+                if (reading.lanReachable == false) {
+                    R.color.polestar_accent
+                } else {
+                    R.color.polestar_subtitle
+                }
+            )
+        )
+    }
 }
 
 /**
