@@ -301,6 +301,18 @@ class Survey(
         )
     }
 
+    private fun answers(address: String): Boolean {
+        return try {
+            http.newCall(
+                Request.Builder().url("$address/api/health").get().build()
+            ).execute().use { it.isSuccessful }
+        } catch (error: IOException) {
+            false
+        } catch (error: Exception) {
+            false
+        }
+    }
+
     /**
      * Believe an answer only when it repeats, then act on the change.
      *
@@ -422,21 +434,19 @@ class Survey(
         }
         lastProbed = since
         probing = true
-        val address = lanAddress().split(",").firstOrNull()?.trim().orEmpty()
-        if (address.isEmpty()) {
+        // EVERY known LAN address, not just the first. The question is
+        // "is this device at home", and a house with two networks has
+        // two answers to it - taking only the first measures which
+        // network the phone happened to join.
+        val addresses = lanAddress().split(",")
+            .map { it.trim().trimEnd('/') }
+            .filter { it.isNotEmpty() }
+        if (addresses.isEmpty()) {
             probing = false
             return
         }
         scope?.launch {
-            val reachable = try {
-                http.newCall(
-                    Request.Builder().url(address.trimEnd('/') + "/api/health").get().build()
-                ).execute().use { it.isSuccessful }
-            } catch (error: IOException) {
-                false
-            } catch (error: Exception) {
-                false
-            }
+            val reachable = addresses.any { answers(it) }
             settle(reachable, since, metres)
             probing = false
         }

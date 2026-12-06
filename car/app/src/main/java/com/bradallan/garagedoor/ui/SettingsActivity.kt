@@ -683,7 +683,10 @@ private fun FindButton(config: HomeConfig, onChosen: () -> Unit) {
             current = config.section.addresses.lan,
             onDismiss = { found = null },
             onSelect = { bridge ->
-                config.section.addresses.lanSetting.set(bridge.baseUrl)
+                // Added rather than replacing. A bridge found on the
+                // mesh should not erase the address that works from the
+                // other network in the house - see alsoKnow.
+                config.section.addresses.alsoKnow(bridge.baseUrl)
                 found = null
                 // The field holds a remembered copy of what it was built
                 // with, so the screen is rebuilt rather than patched -

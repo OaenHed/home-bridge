@@ -87,6 +87,35 @@ class BridgeAddresses(store: Preferences, keyOf: (String) -> String) {
      * Honouring that costs nothing and silently dropping it would be a
      * regression for exactly the people who use the feature.
      */
+    /**
+     * Add one without losing the others.
+     *
+     * A house can have more than one network - an ISP router and a mesh,
+     * a guest SSID, a subnet that only exists upstairs - and the bridge
+     * answers on a different address from each. Whichever the phone
+     * happens to join, one of them should work, which it will not if
+     * finding a bridge on one network forgets the address that worked
+     * on another.
+     *
+     * The LAN field has always been a comma-separated list: BridgeClient
+     * splits it, tries them in order and remembers which answered. What
+     * was missing was a way to GROW it that did not involve typing
+     * commas into a box on a car's keyboard.
+     */
+    fun alsoKnow(address: String) {
+        val tidy = address.trim().trimEnd('/')
+        if (tidy.isEmpty()) {
+            return
+        }
+        val known = BridgeClient.splitAddresses(lan).map { it.trimEnd('/') }
+        if (tidy in known) {
+            return
+        }
+        // Newest first: the one just found is the one on the network
+        // this device is on now, so it is the one worth trying first.
+        lanSetting.set((listOf(tidy) + known).joinToString(","))
+    }
+
     fun ordered(): List<String> {
         val candidates =
             BridgeClient.splitAddresses(lan) + BridgeClient.splitAddresses(public)

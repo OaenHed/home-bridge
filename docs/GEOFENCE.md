@@ -78,6 +78,33 @@ offer is waiting before the car has finished turning in.
 Unmeasured: anything past 55 m. The drive-in survey should go further
 out to confirm GPS holds at 4-5 m there, which it almost certainly does.
 
+## More than one network at one house
+
+The veto asks "does the bridge answer", never "which SSID is this" -
+and that distinction is what makes it survivable. Reading an SSID would
+need the very location permission this was meant to avoid, and it would
+answer the wrong question anyway: what matters is whether the Pi is
+reachable, not what the network is called.
+
+But a house can have two networks - an ISP router and a mesh, a guest
+SSID, a subnet that only reaches upstairs - and the bridge has a
+different address on each. Whichever one the phone happens to join, one
+of those addresses should work.
+
+So the LAN field holds a LIST. It always could: BridgeClient splits it
+on commas, tries each in order and remembers which answered. What was
+missing was a way to grow it without typing commas into a box on a
+car's keyboard, so finding a bridge now ADDS its address rather than
+replacing what was there, newest first - the one just found is on the
+network this device is on now.
+
+Which way the failure falls, if the phone joins a network that cannot
+reach the Pi at all: every address fails, the app concludes "away", and
+the veto permits an arrival it might otherwise have suppressed. For an
+OFFER that is harmless - no fence is being crossed by a phone sitting
+in its owner's kitchen on the wrong SSID. It would not be harmless for
+something that acted, which is one more reason it does not.
+
 ## The model
 
 A fence belongs to the base class, as every device has one. What a
