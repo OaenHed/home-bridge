@@ -507,11 +507,12 @@ private fun SurveyButton(config: HomeConfig, onLine: () -> Unit) {
         // On screen rather than in the log, because the log does not
         // refresh by itself and this is read while walking.
         Text(
-            text = "%s  %s +/-%.0fm  %dm  %s".format(
+            text = "%s  %s +/-%.0fm  %dm  %s  %s".format(
                 reading.elapsed,
                 reading.provider,
                 reading.accuracyMetres,
                 reading.metresFromStart,
+                reading.transport,
                 when (reading.lanReachable) {
                     true -> "in range"
                     false -> "OUT OF RANGE"

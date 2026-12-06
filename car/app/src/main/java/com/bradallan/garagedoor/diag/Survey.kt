@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -74,6 +76,21 @@ class Survey(
     private var scope: CoroutineScope? = null
 
     private var startedAt: Long = 0L
+
+    /**
+     * Where distances are measured from - and NOT simply the first fix.
+     *
+     * The first callback after start() is usually the coarse one: a
+     * cached network-provider position good to tens of metres, which
+     * arrives immediately because it was already lying around. Taking
+     * that as the origin put the zero mark somewhere down the road, and
+     * the first honest GPS fix then read "25m from start" to somebody
+     * standing still.
+     *
+     * So the origin waits for a fix worth building on. Until one
+     * arrives the distance is reported as zero, which is true of a
+     * survey that has not started measuring yet.
+     */
     private var origin: Location? = null
     private var lastLogged: Long = 0L
     private var lastProbed: Long = 0L
@@ -140,7 +157,9 @@ class Survey(
         val provider: String,
         val accuracyMetres: Float,
         val metresFromStart: Int,
-        val lanReachable: Boolean?
+        val lanReachable: Boolean?,
+        /** wifi, cell, none - which network the probe went over. */
+        val transport: String
     )
 
     private val listener = object : LocationListener {
@@ -244,12 +263,13 @@ class Survey(
     private fun record(fix: Location) {
         val now = System.currentTimeMillis()
         val since = now - startedAt
+        val accuracy = fix.accuracy
         val first = origin
-        if (first == null) {
+        if (first == null && accuracy <= TRUSTED_METRES) {
             origin = fix
+            trace.note("survey: measuring from here, ${clock(since)}, +/-%.0fm".format(accuracy))
         }
         val metres = first?.distanceTo(fix)?.roundToInt() ?: 0
-        val accuracy = fix.accuracy
 
         accuracies += accuracy
         if (firstTrustedAt == null && accuracy <= TRUSTED_METRES) {
@@ -261,7 +281,8 @@ class Survey(
             provider = fix.provider ?: "?",
             accuracyMetres = accuracy,
             metresFromStart = metres,
-            lanReachable = lanReachable
+            lanReachable = lanReachable,
+            transport = transport()
         )
 
         probe(since, metres)
@@ -273,8 +294,9 @@ class Survey(
         }
         lastLogged = since
         trace.note(
-            "survey %s %s +/-%.0fm %dm from start, lan %s".format(
-                clock(since), fix.provider ?: "?", accuracy, metres, lanWord()
+            "survey %s %s +/-%.0fm %dm from start, %s, lan %s".format(
+                clock(since), fix.provider ?: "?", accuracy, metres,
+                transport(), lanWord()
             )
         )
     }
@@ -310,7 +332,7 @@ class Survey(
         }
         trace.note(
             "survey: LAN " + (if (reachable) "back in range" else "out of range") +
-                " at ${clock(since)}, ${metres}m from start"
+                " at ${clock(since)}, ${metres}m from start, on ${transport()}"
         )
         // Only once it is believed. The point of the buzz is that it
         // means something.
@@ -345,6 +367,32 @@ class Survey(
             // A phone with no vibrator, or a build without the
             // permission. The line in the log is the real record; this
             // was only ever a convenience.
+        }
+    }
+
+    /**
+     * Which network a probe would go over.
+     *
+     * Added because "it took a long time to come back in range" is two
+     * different findings wearing one coat: the phone had not rejoined
+     * the wifi yet, or it had and the bridge still was not answering.
+     * ACCESS_NETWORK_STATE is already held for other reasons, so this
+     * costs nothing and tells the two apart.
+     */
+    private fun transport(): String {
+        return try {
+            val connectivity =
+                context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val capabilities =
+                connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            when {
+                capabilities == null -> "no net"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+                else -> "other"
+            }
+        } catch (missing: Exception) {
+            "?"
         }
     }
 
