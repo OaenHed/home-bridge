@@ -3,18 +3,37 @@ package com.bradallan.garagedoor.config
 import com.bradallan.garagedoor.R
 
 /**
+ * The radius nothing smaller than is worth drawing.
+ *
+ * Measured rather than guessed - see docs/GEOFENCE.md. GPS at a
+ * suburban house runs to a median of 4m, so 30m would clear the error
+ * easily; what it would NOT clear is the house wifi, which reaches
+ * 35-40m. A fence crossed inside the wifi footprint has its arrivals
+ * eaten by the veto that only counts an arrival if the bridge was
+ * unreachable beforehand.
+ *
+ * 75m is the settled figure for one more reason, and the best one: it
+ * is where the car turns onto the street.
+ */
+const val DEFAULT_METRES = 75
+
+/** Below this a fence is noise with a number on it. */
+const val MINIMUM_METRES = 50
+
+/**
  * Where a device is, and how close you have to be for it to matter.
  *
- * SKELETON. The fields are real - they are edited, stored and survive a
- * restart - but nothing reads them yet. No location permission is requested,
- * no position is sampled, and no behaviour changes when you cross the
- * radius. It is here so the shape is settled before something depends on it,
- * not because it works.
+ * This is the stored half - a centre, a radius, and what being outside
+ * means. It knows nothing about where the device is now: hand [watcher]
+ * a fix and it will tell you about crossings. What a crossing MEANS is
+ * the instance's to decide, which is the split docs/GEOFENCE.md is
+ * about.
  *
- * [location] is free text on purpose. An address, a postcode or a
- * "lat,long" all round-trip, and choosing which of those to demand is a
- * decision for whoever implements the actual fencing - probably by handing
- * the string to a geocoder. Forcing a format now would be guessing.
+ * [centre] is captured, never typed. An address needs a geocoder, a
+ * postcode names a district rather than a point, and a pair of typed
+ * decimals cannot be checked by eye - all three fail silently, with the
+ * fence simply never firing. Standing in the spot and pressing a button
+ * cannot be mistyped.
  *
  * Owned by the device rather than the section because two devices in one
  * home can reasonably want different radii: a garage door you want at a
@@ -35,17 +54,23 @@ import com.bradallan.garagedoor.R
  * phone.
  */
 class Geofence(
-    private val locationSetting: TextSetting,
+    private val centreSetting: PlaceSetting,
     private val distanceSetting: TextSetting,
     private val overrideSetting: ToggleSetting
 ) {
 
-    val location: String
-        get() = locationSetting.value
+    /** Where it is centred, or null until somebody stood there. */
+    val centre: Place?
+        get() = centreSetting.place
 
-    /** Metres. Null when unset or not a number - never a silent zero. */
-    val distanceMetres: Int?
-        get() = distanceSetting.value.trim().toIntOrNull()
+    /**
+     * Metres. Falls back to the default rather than to nothing, because
+     * a fence with a centre and no radius is a fence somebody started
+     * setting up and could not finish.
+     */
+    val radiusMetres: Int
+        get() = distanceSetting.value.trim().toIntOrNull()?.takeIf { it >= MINIMUM_METRES }
+            ?: DEFAULT_METRES
 
     /**
      * Whether the owner may proceed anyway, having been asked.
@@ -57,12 +82,25 @@ class Geofence(
     val canOverride: Boolean
         get() = overrideSetting.value
 
-    /** True once both halves are present. Nothing acts on it yet. */
+    /** True once there is somewhere to measure from. */
     val isSet: Boolean
-        get() = location.isNotBlank() && distanceMetres != null
+        get() = centre != null
+
+    /**
+     * The watcher for this fence, or null when there is nothing to
+     * watch.
+     *
+     * A new one each time it is asked for, and deliberately: a Fence
+     * remembers which side it was last on, and a fence whose centre or
+     * radius has just been edited has no business remembering anything
+     * about the old one.
+     */
+    fun watcher(): Fence? {
+        return centre?.let { Fence(it, radiusMetres) }
+    }
 
     fun settings(): List<Setting> {
-        return listOf(locationSetting, distanceSetting, overrideSetting)
+        return listOf(centreSetting, distanceSetting, overrideSetting)
     }
 
     /**
@@ -75,7 +113,7 @@ class Geofence(
      */
     fun folded(store: Preferences): Setting {
         return FoldedSettings(
-            key = locationSetting.key + ".panel",
+            key = centreSetting.key + ".panel",
             label = R.string.setting_geofence_group,
             store = store,
             members = settings()
@@ -88,15 +126,16 @@ class Geofence(
      * to call something.
      */
     constructor(id: String, store: Preferences) : this(
-        TextSetting(
-            key = "$id.geofence.location",
-            label = R.string.setting_geofence_location,
+        PlaceSetting(
+            key = "$id.geofence.centre",
+            label = R.string.setting_geofence_centre,
             store = store
         ),
         TextSetting(
             key = "$id.geofence.distance",
             label = R.string.setting_geofence_distance,
-            store = store
+            store = store,
+            fallback = DEFAULT_METRES.toString()
         ),
         ToggleSetting(
             key = "$id.geofence.override",

@@ -59,8 +59,10 @@
     <string name="setting_lock_parked">Withhold while driving</string>
     <string name="setting_assume_closed">Assume closed at startup</string>
     <string name="setting_geofence_group">Geofence</string>
-    <string name="setting_geofence_location">Location</string>
-    <string name="setting_geofence_distance">Distance from (metres)</string>
+    <string name="setting_geofence_centre">Centre</string>
+    <string name="setting_geofence_here">Use my location</string>
+    <string name="setting_geofence_forget">Forget</string>
+    <string name="setting_geofence_distance">Radius (metres)</string>
     <string name="setting_geofence_override">Allow override when out of range</string>
     <string name="setting_geofence_challenge">You are not within normal range. Continue?</string>
     <string name="device_expand">Show settings</string>
