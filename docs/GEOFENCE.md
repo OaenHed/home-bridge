@@ -1,7 +1,7 @@
 # Geofencing: what it is for, and what it refuses to be
 
-_Decided 2026-12-06. The numbers in here are placeholders until the
-survey has been walked - see `diag/Survey.kt`._
+_Decided 2026-12-06, and the numbers below were measured the same day
+rather than assumed - see "What the walk said"._
 
 ## The decision that shapes everything: offer, do not act
 
@@ -39,6 +39,44 @@ covers the case that matters without the compliance cost.
 
 The second is a decision to take later, deliberately, once there is
 evidence the first is useful.
+
+## What the walk said
+
+One walk, out to 55 m and back, 137 fixes, on a Pixel 10:
+
+| | |
+|---|---|
+| GPS accuracy, median | **4 m** |
+| GPS accuracy, worst (after the first fix) | 12 m |
+| Accuracy within 15 m of the house | median 7 m, worst 12 m |
+| Time to the first fix inside 10 m | 5 s |
+| House wifi lost, walking out | **35 m** |
+| House wifi regained, walking in | **40 m** |
+| Times the wifi changed its mind without settling | 3 |
+
+Better than the general figures warned - a suburban drive with sky over
+it, not a canyon between two buildings. The first callback of all was a
+cached network fix good to 100 m, which is why the origin waits for
+something better.
+
+**The rule that falls out of it: the fence must be bigger than the
+wifi.** The veto says "an arrival only counts if the bridge was
+unreachable beforehand", so if the fence is crossed INSIDE the wifi
+footprint, the phone has already rejoined the network and the veto eats
+the arrival it was meant to protect. Here wifi reaches 35-40 m, so:
+
+- 30 m fence: arrival declared at ~26 m, wifi back at 40 m. **Broken** -
+  every arrival vetoed.
+- 50 m fence: arrival at ~46 m, wifi at 40 m. Works, with 6 m in hand.
+- **75 m fence: arrival at ~71 m, 31 m in hand.** The recommendation,
+  and still eighteen times the median error.
+
+Arrival therefore fires while the phone is still on mobile data and
+~30 m from rejoining the house network - which is the right order. The
+offer is waiting before the car has finished turning in.
+
+Unmeasured: anything past 55 m. The drive-in survey should go further
+out to confirm GPS holds at 4-5 m there, which it almost certainly does.
 
 ## The model
 
