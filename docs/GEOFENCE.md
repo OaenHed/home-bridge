@@ -77,6 +77,40 @@ geofence that fires while the app is shut needs
 `ACCESS_BACKGROUND_LOCATION`, which drags the declaration and the video
 review back in for a convenience.
 
+### When to revisit: the door lock
+
+Latency is not a property of the API alone. What it costs is
+**latency times approach speed**, and that is a property of the DEVICE:
+
+| Approaching | Speed | 2 minutes is |
+|---|---|---|
+| Car, garage door | 50 km/h | 1.7 km - hopeless |
+| On foot, door lock | 5 km/h | 170 m - affordable |
+
+So the second sizing rule, beside "bigger than the wifi":
+
+**radius > latency x speed, plus however much warning you want.**
+
+For a walker that means roughly 170 m of fence spent on the delay
+before any of it is useful, so about **250 m** buys a minute of warning
+at the door and comfortably clears the wifi as well. A 75 m fence does
+not work for a pedestrian on the slow trigger at all - the event
+arrives after they have reached the door - and that is the trap this
+table exists to prevent, because 75 m is the figure already written
+down for the garage.
+
+Which makes the garage and the lock genuinely different products rather
+than one with two radii, and it is why the radius belongs to the device.
+It does NOT make the paperwork go away: a fence firing while the app is
+shut still needs `ACCESS_BACKGROUND_LOCATION`, the declaration and the
+video review. That is the price to weigh when the lock is real, and
+nothing above should be re-litigated then - only this.
+
+It also degrades the right way. The offer is an offer, so a transition
+that arrives four minutes late because the phone was dozing is a
+notification nobody needs rather than a door that opens at the wrong
+time.
+
 ## What the walk said
 
 One walk, out to 55 m and back, 137 fixes, on a Pixel 10:
