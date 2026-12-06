@@ -87,6 +87,34 @@ class Survey(
     @Volatile
     private var lanReachable: Boolean? = null
 
+    /**
+     * One probe at a time, and a change believed only when it repeats.
+     *
+     * Both of these are fixes for the same observed fault: walking away
+     * from the house, the line said OUT OF RANGE and then IN RANGE a
+     * second later while still walking away.
+     *
+     * TWO CAUSES, and they compound. Probes were fired on a timer and
+     * each one launched its own coroutine, so a slow success from
+     * inside the house could land AFTER a quick failure from outside it
+     * - last writer wins, and the last writer was the oldest question.
+     * And the edge of wifi range genuinely flaps: a phone deciding
+     * whether it can still hear an access point really does change its
+     * mind, several times, over a few steps.
+     *
+     * So: never more than one question outstanding, and an answer has
+     * to be given twice before it counts. The flaps are still recorded
+     * - how unstable the edge is turns out to be worth knowing - they
+     * just no longer move the state or buzz the phone.
+     */
+    @Volatile
+    private var probing = false
+
+    @Volatile
+    private var candidate: Boolean? = null
+    private var agreed = 0
+    private var flaps = 0
+
     var running: Boolean = false
         private set
 
@@ -154,6 +182,10 @@ class Survey(
         // summary and no evidence.
         lastLogged = 0L
         lastProbed = 0L
+        probing = false
+        candidate = null
+        agreed = 0
+        flaps = 0
         lanReachable = null
         accuracies.clear()
         firstTrustedAt = null
@@ -248,6 +280,46 @@ class Survey(
     }
 
     /**
+     * Believe an answer only when it repeats, then act on the change.
+     *
+     * Confirmations are cheap here - a walk lasts minutes and this
+     * costs one extra probe interval - and the alternative is a phone
+     * that buzzes in somebody's pocket every time an access point at
+     * the edge of its range changes its mind.
+     */
+    private fun settle(reachable: Boolean, since: Long, metres: Int) {
+        if (reachable == candidate) {
+            agreed++
+        } else {
+            candidate = reachable
+            agreed = 1
+            if (lanReachable != null && reachable != lanReachable) {
+                flaps++
+            }
+        }
+        if (agreed < CONFIRMATIONS || reachable == lanReachable) {
+            return
+        }
+
+        val was = lanReachable
+        lanReachable = reachable
+        if (reachable && firstLanAt == null) {
+            firstLanAt = since
+            lanDistance = metres
+            trace.note("survey: LAN first answered at ${clock(since)}, ${metres}m from start")
+        }
+        trace.note(
+            "survey: LAN " + (if (reachable) "back in range" else "out of range") +
+                " at ${clock(since)}, ${metres}m from start"
+        )
+        // Only once it is believed. The point of the buzz is that it
+        // means something.
+        if (was != null) {
+            buzz()
+        }
+    }
+
+    /**
      * One short pulse. Not a notification: a notification while walking
      * is a thing to be read, and this is a thing to be felt.
      *
@@ -291,12 +363,20 @@ class Survey(
      * this is trying to do without.
      */
     private fun probe(since: Long, metres: Int) {
+        if (probing) {
+            // Out of range, a probe takes as long as its timeout, which
+            // is longer than the interval between them. Asking again
+            // while one is outstanding is how they overtake each other.
+            return
+        }
         if (since - lastProbed < PROBE_EVERY_MILLIS && lastProbed != 0L) {
             return
         }
         lastProbed = since
+        probing = true
         val address = lanAddress().split(",").firstOrNull()?.trim().orEmpty()
         if (address.isEmpty()) {
+            probing = false
             return
         }
         scope?.launch {
@@ -309,19 +389,8 @@ class Survey(
             } catch (error: Exception) {
                 false
             }
-            // A change, and only a change. Walking out of range is the
-            // moment somebody needs to know about without looking at a
-            // screen they are not carrying in front of them, and the
-            // same buzz on the way back says it is safe to stop.
-            if (lanReachable != null && lanReachable != reachable) {
-                buzz()
-            }
-            if (reachable && firstLanAt == null) {
-                firstLanAt = since
-                lanDistance = metres
-                trace.note("survey: LAN first answered at ${clock(since)}, ${metres}m from start")
-            }
-            lanReachable = reachable
+            settle(reachable, since, metres)
+            probing = false
         }
     }
 
@@ -347,6 +416,10 @@ class Survey(
                 "answered at ${clock(it)}, ${lanDistance}m from start"
             } ?: "never answered")
         )
+        // How unstable the edge is, which is a finding rather than
+        // noise: a fence that hangs off "am I on the home network"
+        // has to survive this many changes of mind.
+        trace.note("survey: LAN changed its mind $flaps time(s) without settling")
     }
 
     private fun clock(millis: Long): String {
@@ -358,6 +431,9 @@ class Survey(
         private const val SAMPLE_MILLIS = 1_000L
         private const val LOG_EVERY_MILLIS = 2_000L
         private const val PROBE_EVERY_MILLIS = 3_000L
+
+        /** How many probes must agree before the state changes. */
+        private const val CONFIRMATIONS = 2
 
         /** What a fence could plausibly be built on. See the class note. */
         private const val TRUSTED_METRES = 10f
