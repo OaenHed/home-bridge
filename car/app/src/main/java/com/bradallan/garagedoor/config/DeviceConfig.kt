@@ -147,6 +147,24 @@ abstract class DeviceConfig(
     protected abstract fun deviceSettings(): List<Setting>
 
     /**
+     * What this device does about having arrived home.
+     *
+     * The fence is the same for every device and is already here; what a
+     * crossing MEANS is the device's own business, and this is where it
+     * says so. Every device gets the announcement unless it overrides -
+     * see [Arrival] for the other answer, and docs/GEOFENCE.md for why
+     * neither of them acts.
+     *
+     * [words] is handed in rather than looked up because a localised
+     * string needs a Context and a configuration does not have one. It
+     * is a label and nothing else: a device that picks [Event] ignores
+     * it entirely.
+     */
+    open fun arrival(words: String): Arrival {
+        return Announce(words)
+    }
+
+    /**
      * The Press this device starts out holding.
      *
      * Declared here because this class already builds its device from

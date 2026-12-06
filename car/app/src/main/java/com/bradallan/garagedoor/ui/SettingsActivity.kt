@@ -83,6 +83,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.bradallan.garagedoor.diag.BuildIdentity
+import com.bradallan.garagedoor.diag.Declared
 import com.bradallan.garagedoor.diag.Survey
 import com.bradallan.garagedoor.diag.TraceLog
 
@@ -456,16 +457,12 @@ private const val LINES_SHOWN = 80
 @Composable
 private fun SurveyButton(config: HomeConfig, onLine: () -> Unit) {
     val context = LocalContext.current
-    if (!Survey.isAvailableIn(context)) {
+    if (!Declared(context).location) {
         return
     }
 
     val survey = remember {
-        Survey(
-            context = context,
-            trace = config.trace,
-            lanAddress = { config.section.addresses.lan }
-        )
+        Survey(context = context, trace = config.trace, presence = config.presence)
     }
     var running by remember { mutableStateOf(false) }
 

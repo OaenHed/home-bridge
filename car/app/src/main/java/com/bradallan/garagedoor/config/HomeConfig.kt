@@ -5,6 +5,7 @@ import com.bradallan.garagedoor.diag.Trace
 import com.bradallan.garagedoor.diag.TraceLog
 import com.bradallan.garagedoor.garage.BridgeOpeners
 import com.bradallan.garagedoor.net.BridgeClient
+import com.bradallan.garagedoor.net.Presence
 import com.bradallan.garagedoor.press.Appearance
 import com.bradallan.garagedoor.press.Control
 import com.bradallan.garagedoor.press.ObservedCanvas
@@ -32,6 +33,13 @@ import com.bradallan.garagedoor.R
  * whole list so that cannot happen.
  */
 class HomeConfig(context: Context) {
+
+    /**
+     * Kept, because things built here outlive the activity that asked
+     * for them - the watcher runs while the screen is up and the
+     * application context is the one that is still valid when it stops.
+     */
+    private val app: Context = context.applicationContext
 
     private val store = SettingsStore(context)
 
@@ -81,6 +89,17 @@ class HomeConfig(context: Context) {
 
     /** What the bridge said it controls, as of the last refresh. */
     val catalogue = DeviceCatalogue(store, client, trace = trace)
+
+    /**
+     * Whether this device is at the house, by whether the bridge answers
+     * on a LAN address.
+     *
+     * One of these, shared: the survey measures where on a walk the LAN
+     * takes over, and the geofence vetoes arrivals with the same answer.
+     * Two copies would be two definitions of being home, and the fence
+     * was sized from what the survey measured.
+     */
+    val presence = Presence(lanAddresses = { section.addresses.lan })
 
     /**
      * Every family this build can drive.
@@ -134,6 +153,30 @@ class HomeConfig(context: Context) {
                 trace = trace
             )
         }
+    }
+
+    /**
+     * Watches the fences of whatever is on the screen.
+     *
+     * Built FROM the controls rather than beside them: a crossing is
+     * delivered to the live half, and the live half is built once and
+     * remembered by the screen. Only enabled devices with a fence
+     * actually set are watched, so a house that has never set one costs
+     * nothing at all - [Homecoming] does not even ask for a fix.
+     *
+     * Matched by id rather than by position. The two lists are built
+     * from the same one today, which is exactly the sort of thing that
+     * stays true until somebody filters one of them.
+     */
+    fun homecoming(controls: List<Control>): Homecoming {
+        val welcome = app.getString(R.string.arrived_home)
+        val watching = enabledDevices.mapNotNull { device ->
+            val fence = device.geofence.watcher() ?: return@mapNotNull null
+            val control = controls.firstOrNull { it.id == device.id }
+                ?: return@mapNotNull null
+            Homeward(control, fence, device.arrival(welcome), trace)
+        }
+        return Homecoming(app, watching, presence, trace)
     }
 
     /** In the order the grid will show them. */

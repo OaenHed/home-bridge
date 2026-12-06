@@ -12,8 +12,10 @@ package com.bradallan.garagedoor.config
  *              for one door with nothing obliging the two to agree
  *   enabled    whether it takes a slot and answers a press
  *   position   which slot, counted from the top left
- *   geofence   where it is and how near you must be. A skeleton; see
- *              Geofence for exactly how inert it currently is
+ *   geofence   where it is, how near you must be, and what the device
+ *              does about arriving. Set by standing somewhere; watched
+ *              only while the app is open, and only in a build that
+ *              declares the location permission - see Homecoming
  *
  * Anything beyond those four is the item's own business and arrives through
  * settings(), which is why this interface does not grow when a camera turns

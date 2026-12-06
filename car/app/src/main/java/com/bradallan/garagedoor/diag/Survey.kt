@@ -16,15 +16,12 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
+import com.bradallan.garagedoor.net.Presence
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.io.IOException
-import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /**
@@ -50,19 +47,25 @@ import kotlin.math.roundToInt
  * **Debug builds only, by construction.** The location permission is
  * declared in the debug manifest and nowhere else, so in a release build
  * this class cannot run and the control that starts it is not offered -
- * see [isAvailableIn]. The shipped app still requests no location
- * permission at all, which is what docs/PRIVACY.md says and what it will
- * go on saying until a geofence actually exists.
+ * see diag.Declared. The shipped app still requests no location
+ * permission at all, which is what docs/PRIVACY.md says and what it
+ * goes on saying until somebody decides to ship a geofence.
+ *
+ * The fence built from these numbers is in config.Homecoming, and it
+ * shares this survey's own LAN probe (net.Presence) rather than keeping
+ * a second opinion about what being home means.
  */
 class Survey(
     private val context: Context,
     private val trace: Trace,
-    /** Read fresh: the address can change under a running survey. */
-    private val lanAddress: () -> String,
-    private val http: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(2, TimeUnit.SECONDS)
-        .readTimeout(2, TimeUnit.SECONDS)
-        .build()
+    /**
+     * Whether the bridge answers on the house network.
+     *
+     * The same object the geofence vetoes arrivals with, which is the
+     * right way round: the fence was sized from what this measured, so
+     * the two must agree about what being home means.
+     */
+    private val presence: Presence
 ) {
 
     /**
@@ -301,18 +304,6 @@ class Survey(
         )
     }
 
-    private fun answers(address: String): Boolean {
-        return try {
-            http.newCall(
-                Request.Builder().url("$address/api/health").get().build()
-            ).execute().use { it.isSuccessful }
-        } catch (error: IOException) {
-            false
-        } catch (error: Exception) {
-            false
-        }
-    }
-
     /**
      * Believe an answer only when it repeats, then act on the change.
      *
@@ -417,10 +408,10 @@ class Survey(
     /**
      * Does the bridge answer on its LAN address?
      *
-     * /api/health needs no credential, which is what makes this usable
-     * as a presence signal: no token, no permission, no wifi API - and
-     * reading the SSID would have needed the very location permission
-     * this is trying to do without.
+     * The probe itself is [Presence], shared with the geofence veto that
+     * was designed out of this survey's own findings. Two copies would
+     * be two definitions of being home, and the whole point of
+     * measuring was to make the fence agree with the wifi.
      */
     private fun probe(since: Long, metres: Int) {
         if (probing) {
@@ -438,15 +429,13 @@ class Survey(
         // "is this device at home", and a house with two networks has
         // two answers to it - taking only the first measures which
         // network the phone happened to join.
-        val addresses = lanAddress().split(",")
-            .map { it.trim().trimEnd('/') }
-            .filter { it.isNotEmpty() }
+        val addresses = presence.addresses()
         if (addresses.isEmpty()) {
             probing = false
             return
         }
         scope?.launch {
-            val reachable = addresses.any { answers(it) }
+            val reachable = addresses.any { presence.answers(it) }
             settle(reachable, since, metres)
             probing = false
         }
@@ -485,7 +474,7 @@ class Survey(
         return "%d:%02d".format(seconds / 60, seconds % 60)
     }
 
-    companion object {
+    private companion object {
         private const val SAMPLE_MILLIS = 1_000L
         private const val LOG_EVERY_MILLIS = 2_000L
         private const val PROBE_EVERY_MILLIS = 3_000L
@@ -495,27 +484,5 @@ class Survey(
 
         /** What a fence could plausibly be built on. See the class note. */
         private const val TRUSTED_METRES = 10f
-
-        /**
-         * Whether this build can survey at all.
-         *
-         * Asked of the MANIFEST rather than of BuildConfig, because the
-         * thing that actually decides is whether the permission was
-         * declared - and it is declared in the debug manifest only. A
-         * release build answers false and the control is never drawn,
-         * which is the same answer for the same reason.
-         */
-        fun isAvailableIn(context: Context): Boolean {
-            return try {
-                val info = context.packageManager.getPackageInfo(
-                    context.packageName, PackageManager.GET_PERMISSIONS
-                )
-                info.requestedPermissions?.contains(
-                    android.Manifest.permission.ACCESS_FINE_LOCATION
-                ) == true
-            } catch (missing: PackageManager.NameNotFoundException) {
-                false
-            }
-        }
     }
 }

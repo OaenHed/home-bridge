@@ -30,6 +30,7 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import com.bradallan.garagedoor.R
+import com.bradallan.garagedoor.diag.Declared
 
 /**
  * A place, set by standing in it.
@@ -82,7 +83,7 @@ class PlaceSetting(
         // same rule the survey follows, and the same reason: a release
         // build that asks for nothing cannot draw a button whose whole
         // job is to ask.
-        val canAsk = remember { declaresLocation(context) }
+        val canAsk = remember { Declared(context).location }
         var taking by remember { mutableStateOf(false) }
         var trouble by remember { mutableStateOf<String?>(null) }
 
@@ -157,26 +158,6 @@ class PlaceSetting(
         }
     }
 
-    private companion object {
-        /**
-         * Whether the build is allowed to ask at all.
-         *
-         * The manifest rather than BuildConfig, because what decides is
-         * whether the permission was declared - and it is declared in
-         * the debug manifest only, until somebody chooses to ship it.
-         */
-        fun declaresLocation(context: Context): Boolean {
-            return try {
-                context.packageManager.getPackageInfo(
-                    context.packageName, PackageManager.GET_PERMISSIONS
-                ).requestedPermissions?.contains(
-                    Manifest.permission.ACCESS_FINE_LOCATION
-                ) == true
-            } catch (missing: PackageManager.NameNotFoundException) {
-                false
-            }
-        }
-    }
 }
 
 /**

@@ -71,6 +71,30 @@ class Appearance(
         )
     }
 
+    /**
+     * The same look, with something said about it.
+     *
+     * Everything else is kept - the colour, the motion, whether it can
+     * be pressed - because a remark is not a change of state. Something
+     * happened NEAR the device; the device is exactly as it was, and a
+     * caption that also altered the colour would be saying so twice,
+     * once wrongly.
+     *
+     * Deliberately not [announced]: blinking means "what you believe is
+     * wrong", and arriving home contradicts nothing. The line appearing
+     * under the device's name is the whole signal, and the surface
+     * fades it by itself - which is why nothing has to be undone
+     * afterwards.
+     */
+    fun saying(words: String): Appearance {
+        return Appearance(
+            colour = colour,
+            motion = motion,
+            caption = words,
+            pressable = pressable
+        )
+    }
+
     fun describe(): String {
         val parts = mutableListOf("colour=$colour", "motion=$motion")
         if (!pressable) {

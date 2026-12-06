@@ -84,6 +84,27 @@ interface Press {
     suspend fun refresh(): Press = this
 
     /**
+     * The device got home, and nobody pressed anything.
+     *
+     * The EVENT half of the geofence split - see docs/GEOFENCE.md. A
+     * crossing is offered to whoever currently speaks for the control,
+     * which decides what arriving means for this kind of device: a
+     * garage door might make its next press cheaper to reach, a lock
+     * might quite reasonably do nothing at all.
+     *
+     * **It must never be able to act**, and for a harder reason than
+     * [refresh] has. A refresh follows somebody picking the app up; this
+     * follows a CAR MOVING, so an implementation that pulsed would be a
+     * garage door opened by driving past the house. Nothing in this
+     * project overrides it today, which is why the only thing a
+     * crossing currently does is say so on the status line.
+     *
+     * Declining - returning [this] - is the default and says the device
+     * has nothing to do about where it is.
+     */
+    suspend fun arrived(): Press = this
+
+    /**
      * Who answers for this control while [interrupt] is running.
      *
      * Without this, a routine is unreachable for as long as it runs:

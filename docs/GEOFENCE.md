@@ -120,6 +120,26 @@ something that acted, which is one more reason it does not.
 A fence belongs to the base class, as every device has one. What a
 crossing MEANS belongs to the instance.
 
+Built, as of 2026-12-06, in these pieces:
+
+| | |
+|---|---|
+| `Place` | a coordinate and the distance to another one |
+| `Fence` / `Crossing` | the geometry, with the accuracy as part of the test |
+| `Geofence` | the stored half: a centre, a radius, what being outside means |
+| `PlaceSetting` | "Use my location", which waits for a fix worth keeping |
+| `Presence` | does the bridge answer on a LAN address - shared with the survey |
+| `Homeward` | one device: its fence, the veto, and its chosen response |
+| `Homecoming` | samples while the app is open and feeds every watch |
+| `Arrival` | what a crossing does. `Announce` or `Event`, chosen by the device |
+
+**Debug builds only, for now.** `ACCESS_FINE_LOCATION` is declared in
+the debug manifest and nowhere else, so in the shipped app
+`Declared.location` is false, nothing asks and nothing samples.
+docs/PRIVACY.md says the app requests no location permission and stays
+true until that is deliberately changed - which is a Play Data safety
+decision rather than a code change.
+
 - **Centre**: captured, never typed. A button that says "here" and
   stores the current fix. No geocoder, no address, no postcode parsing -
   and nothing for somebody to mistype. The coordinate is stored in
@@ -132,16 +152,30 @@ crossing MEANS belongs to the instance.
 
 ## What a crossing does
 
-The base offers two responses and the device picks:
+The base offers two responses and the device picks, by overriding
+`DeviceConfig.arrival`:
 
-- **Announce** - the status line the tile already owns. On Android
-  Automotive a system toast is the wrong instrument: surfacing anything
-  while driving is governed by distraction rules, and the tile's own
-  line is both allowed and already there.
-- **Event** - handed to the device, which decides. A garage door arms
-  itself and offers the press. A lock might do nothing at all.
+- **Announce** - the status line the tile already owns: "Garage  -
+  Welcome home", under the owner's own name for the door, faded by the
+  surface after a glance. On Android Automotive a system toast is the
+  wrong instrument: surfacing anything while driving is governed by
+  distraction rules, and the tile's own line is both allowed and already
+  there. Every device currently picks this.
+- **Event** - `Press.arrived()`, offered to whoever speaks for the
+  control. Nothing overrides it yet, so an `Event` today is silence -
+  it is the named, reachable hook for the device that wants one, with
+  the arbitration already settled: a crossing landing during a press is
+  dropped, because a routine mid-flight knows more about the door than
+  a fence does.
 
-Nothing in the base acts on a door. That is the point of the split.
+An announcement changes nothing else - not the colour, not the motion,
+not whether the control can be pressed. Something happened NEAR the
+device; the device is exactly as it was.
+
+Nothing in the base acts on a door, and the reason is sharper for an
+event than for a press: a refresh follows somebody picking the app up,
+but this follows a car MOVING. An implementation that pulsed would be a
+garage door opened by driving past the house.
 
 ## What this is not
 
@@ -164,5 +198,16 @@ Nothing in the base acts on a door. That is the point of the split.
    nothing. Keep it for a gating feature later, or remove it?
 2. **The phone.** With the app shut it cannot offer anything. Is a
    foreground-only fence worth having on the phone at all, or is this a
-   car feature that the phone simply does not get?
-3. ~~The radius~~ - **settled at 75 m**, see above.
+   car feature that the phone simply does not get? The code does not
+   distinguish them - the same watcher runs on both - so this is a
+   decision about whether to ship the permission, not about what to
+   build.
+3. **Shipping the permission.** Nothing here reaches a release build
+   until `ACCESS_FINE_LOCATION` is declared in one, which means
+   rewriting docs/PRIVACY.md and answering Play's Data safety form.
+   Worth doing once the walk-up has been driven a few times.
+4. **The sample rate.** 3 s, chosen so that a car turning in at 50 km/h
+   is seen within half a radius of the line. Unmeasured on a real drive,
+   and the thing to watch is whether the announcement lands before the
+   driveway rather than after it.
+5. ~~The radius~~ - **settled at 75 m**, see above.

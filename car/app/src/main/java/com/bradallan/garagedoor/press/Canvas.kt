@@ -60,6 +60,26 @@ class ObservedCanvas(
 
     val appearance: StateFlow<Appearance> = shown.asStateFlow()
 
+    /**
+     * Say something over whatever is already showing.
+     *
+     * The only thing here that reads before it writes, and the only
+     * thing entitled to: a remark belongs to the SURFACE rather than to
+     * any routine, which is why it is on this half and not on [Canvas].
+     * A Press still cannot read what is there, so nothing in a routine
+     * can make a decision out of what another routine drew.
+     *
+     * It exists because arriving home is news about the house, not
+     * about the door. Nothing it says may disturb the colour, and only
+     * the thing holding the current look can keep it - handing the
+     * words to a Press instead would mean threading them through every
+     * routine a device has, so that the one object that knows the
+     * colour could repeat it.
+     */
+    fun remark(words: String) {
+        show(shown.value.saying(words))
+    }
+
     override fun show(look: Appearance) {
         val previous = shown.value
         shown.value = look

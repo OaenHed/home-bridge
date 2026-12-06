@@ -65,6 +65,8 @@
     <string name="setting_geofence_distance">Radius (metres)</string>
     <string name="setting_geofence_override">Allow override when out of range</string>
     <string name="setting_geofence_challenge">You are not within normal range. Continue?</string>
+    <!-- The status line on arriving home: "Garage  -  Welcome home". -->
+    <string name="arrived_home">Welcome home</string>
     <string name="device_expand">Show settings</string>
     <string name="device_collapse">Hide settings</string>
     <string name="setting_move_up">Move up</string>

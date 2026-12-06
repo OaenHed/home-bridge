@@ -166,6 +166,31 @@ private fun HomeScreen(config: HomeConfig, onSettings: () -> Unit) {
         onPauseOrDispose { }
     }
 
+    /**
+     * Fences are watched while this screen is in front, and not a
+     * moment longer.
+     *
+     * That IS the feature rather than a limitation of it - on a car the
+     * app being up during the drive home is an ordinary state, and the
+     * background version is a Play disclosure and a review away. See
+     * docs/GEOFENCE.md.
+     *
+     * Hung off resume rather than composition so that pausing takes the
+     * sampling with it. A location listener left running behind a screen
+     * nobody is looking at is a battery complaint with a geofence
+     * attached, and in a release build - where the permission is not
+     * declared at all - this starts nothing.
+     *
+     * Keyed on the controls, which are built once: a watch holds the
+     * control it announces to, so rebuilding one would announce to a
+     * tile that is no longer on screen.
+     */
+    val homecoming = remember(controls) { config.homecoming(controls) }
+    LifecycleResumeEffect(homecoming) {
+        homecoming.start()
+        onPauseOrDispose { homecoming.stop() }
+    }
+
     Scaffold { padding ->
         Box(
             modifier = Modifier

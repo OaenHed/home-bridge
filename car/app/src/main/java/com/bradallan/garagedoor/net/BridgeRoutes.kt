@@ -22,6 +22,16 @@ package com.bradallan.garagedoor.net
  */
 object BridgeRoutes {
 
+    /**
+     * Does the bridge answer at all.
+     *
+     * No credential, which is what makes it usable as a presence signal:
+     * being able to reach this on a LAN address means being at the
+     * house, and nothing else this app can ask is both that cheap and
+     * that free of permissions. See net.Presence.
+     */
+    const val HEALTH = "/api/health"
+
     /** Everything this bridge controls. Readable by any enrolled client. */
     const val DEVICES = "/api/devices"
 

@@ -99,6 +99,41 @@ class Control(
     }
 
     /**
+     * Say one thing on the status line, over whatever is showing.
+     *
+     * The ANNOUNCE half of the geofence split - see docs/GEOFENCE.md.
+     * It touches nothing else: no object changes hands, no colour moves,
+     * and the control is as pressable afterwards as it was before,
+     * because nothing about the device has changed. Something happened
+     * near it.
+     */
+    fun remark(words: String) {
+        canvas.remark(words)
+    }
+
+    /**
+     * Something happened that nobody did. Offer it to whoever speaks for
+     * the control.
+     *
+     * The EVENT half, and the arbitration is the same as [refresh]'s and
+     * for the same reason: a routine mid-flight knows more about this
+     * device than any outside event does, and the object that would
+     * answer during one is the state the press STARTED from. So a
+     * crossing that lands during a press is dropped rather than queued -
+     * a fence will say so again on the next fix, and the alternative is
+     * a twelve-second-old piece of news arriving after the door has
+     * finished moving.
+     */
+    suspend fun notice() {
+        if (pressing) {
+            return
+        }
+        val answering = current
+        current = answering.arrived()
+        trace?.change("$name arrived", answering.describe(), current.describe())
+    }
+
+    /**
      * The screen came back. Ask the control to re-check, never to act.
      *
      * Declined outright while a press is running, because a routine
