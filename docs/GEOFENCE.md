@@ -27,18 +27,31 @@ A false trigger costs a glance.
 
 ## Two products, not one
 
-| | Trigger | Permission | Play |
-|---|---|---|---|
-| Car, app open | sampled while in use | `ACCESS_FINE_LOCATION` | nothing |
-| Phone, app shut | `GeofencingClient` | `ACCESS_BACKGROUND_LOCATION` | disclosure, form, review |
+| | Trigger | Permission | Play | Latency |
+|---|---|---|---|---|
+| Car, app open | sampled while in use | `ACCESS_FINE_LOCATION` | nothing | one sample, 3 s |
+| Phone, app shut | `GeofencingClient` | `ACCESS_BACKGROUND_LOCATION` | disclosure, form, review | best-effort, minutes |
 
-**Build the first.** On a car, "the app is on the centre screen during
-the drive home" is an ordinary state; on a phone it is a fiction. That
-asymmetry is the whole reason the cheap version is worth having: it
-covers the case that matters without the compliance cost.
+**Built the first**, shipped 2026-12-06.
 
-The second is a decision to take later, deliberately, once there is
-evidence the first is useful.
+**The second is refused, and on the latency rather than the
+paperwork.** `setNotificationResponsiveness` is documented as
+best-effort - asking for zero "doesn't necessarily mean you will be
+notified right away" - and the platform batches transition computation
+to save power, worse again under Doze. In a moving car with navigation
+already holding a location client it is often quick; it cannot be
+relied on. A door offer that lands after you have parked, walked up and
+opened the door by hand is not a late feature, it is a wrong one, and
+it would be bought with a permission, a declaration and a review.
+
+What CAN be immediate is a foreground service, which may keep using
+precise location in the background without `ACCESS_BACKGROUND_LOCATION`
+and therefore without any of the Play paperwork. It costs a visible
+notification while it runs and continuous GPS, and it has to be
+switched on before setting off - which is most of the friction the
+feature was meant to remove, unless it is scoped as one journey that
+stops itself on arrival. Not built. Recorded here so the next person
+does not re-derive it.
 
 ## What the walk said
 
@@ -203,12 +216,13 @@ garage door opened by driving past the house.
    GATES a control - "out of range, so unavailable, unless overridden".
    Offer-on-arrival gates nothing, so the setting currently means
    nothing. Keep it for a gating feature later, or remove it?
-2. **The phone.** With the app shut it cannot offer anything. Is a
-   foreground-only fence worth having on the phone at all, or is this a
-   car feature that the phone simply does not get? The code does not
-   distinguish them - the same watcher runs on both - so this is a
-   decision about whether to ship the permission, not about what to
-   build.
+2. **The phone.** With the app shut it cannot offer anything, and the
+   background mechanism that would fix that is refused on latency - see
+   "Two products". So the phone gets the same foreground watcher the car
+   does, which is useful in a cradle and close to pointless in a pocket.
+   If it is ever revisited, the response was already chosen: a
+   notification whose tap opens the app, so the press stays a deliberate
+   one, rather than a door-opening button on the lock screen.
 3. **Shipping the permission.** Nothing here reaches a release build
    until `ACCESS_FINE_LOCATION` is declared in one, which means
    rewriting docs/PRIVACY.md and answering Play's Data safety form.
