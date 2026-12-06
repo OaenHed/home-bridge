@@ -62,6 +62,7 @@
     <string name="setting_geofence_centre">Centre</string>
     <string name="setting_geofence_here">Use my location</string>
     <string name="setting_geofence_forget">Forget</string>
+    <string name="setting_geofence_map">Show on a map</string>
     <string name="setting_geofence_distance">Radius (metres)</string>
     <string name="setting_geofence_override">Allow override when out of range</string>
     <string name="setting_geofence_challenge">You are not within normal range. Continue?</string>

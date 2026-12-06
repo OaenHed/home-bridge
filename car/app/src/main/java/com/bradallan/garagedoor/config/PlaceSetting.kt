@@ -2,8 +2,11 @@ package com.bradallan.garagedoor.config
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -14,6 +17,10 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,9 +56,15 @@ import com.bradallan.garagedoor.diag.Declared
  * centred on that is centred down the road. It waits for one worth
  * keeping and says what it got.
  *
- * **The coordinate never leaves the device.** It is written to
- * app-private preferences with backup switched off, and deliberately
- * never to the trace, which is a thing people paste into chats.
+ * **The coordinate stays on the device unless the owner sends it
+ * somewhere.** It is written to app-private preferences with backup
+ * switched off, and deliberately never to the trace, which is a thing
+ * people paste into chats. The one exception is the map button, which
+ * hands it to whatever map app is installed so the owner can see where
+ * the fence actually sits - and a map app will send it on to its own
+ * servers, as a map app must. That is a press, not a background
+ * behaviour, and it is the only way to check by eye that the fix taken
+ * in the driveway is the driveway.
  */
 class PlaceSetting(
     key: String,
@@ -132,8 +145,21 @@ class PlaceSetting(
             if (!canAsk) {
                 return@Row
             }
-            Row {
-                if (place != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val set = place
+                if (set != null) {
+                    // Beside the value it describes rather than under the
+                    // group: a map of WHICH place is only meaningful next
+                    // to the place.
+                    IconButton(onClick = {
+                        trouble = showOnAMap(context, set)
+                    }) {
+                        Icon(
+                            imageVector = Icons.Filled.Place,
+                            contentDescription = stringResource(R.string.setting_geofence_map),
+                            tint = colorResource(R.color.polestar_subtitle)
+                        )
+                    }
                     TextButton(onClick = { clear() }) {
                         Text(stringResource(R.string.setting_geofence_forget))
                     }
@@ -158,6 +184,35 @@ class PlaceSetting(
         }
     }
 
+}
+
+/**
+ * Opens the stored centre in whatever map app this device has.
+ *
+ * A pin and a label, which is all that can be asked for: the `geo:`
+ * scheme has no way to draw the RADIUS, so this answers "is the centre
+ * the right spot" and not "does the circle cover the street". Drawing
+ * the circle would mean a static-map key and a request to somebody's
+ * server for every look, which is a lot of machinery for a line on a
+ * picture.
+ *
+ * Returns null when it worked, or what went wrong - a car or a phone
+ * with no map app, or a platform declining the intent. Nothing is
+ * assumed about Maps being present: this build runs on a car, where the
+ * map is somebody else's app and may be withheld.
+ */
+private fun showOnAMap(context: Context, place: Place): String? {
+    val label = Uri.encode(context.getString(R.string.setting_geofence_group))
+    val at = "${place.latitude},${place.longitude}"
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$at?q=$at($label)"))
+    return try {
+        context.startActivity(intent)
+        null
+    } catch (none: ActivityNotFoundException) {
+        "no map app here"
+    } catch (refused: SecurityException) {
+        "the map declined"
+    }
 }
 
 /**
