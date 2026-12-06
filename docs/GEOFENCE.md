@@ -44,14 +44,38 @@ relied on. A door offer that lands after you have parked, walked up and
 opened the door by hand is not a late feature, it is a wrong one, and
 it would be bought with a permission, a declaration and a review.
 
-What CAN be immediate is a foreground service, which may keep using
-precise location in the background without `ACCESS_BACKGROUND_LOCATION`
-and therefore without any of the Play paperwork. It costs a visible
-notification while it runs and continuous GPS, and it has to be
-switched on before setting off - which is most of the friction the
-feature was meant to remove, unless it is scoped as one journey that
-stops itself on arrival. Not built. Recorded here so the next person
-does not re-derive it.
+**The foreground service is refused too, and this one is settled.** It
+is the only mechanism that can be immediate, it needs no background
+permission and no Play paperwork, and it dies on a single constraint:
+**it cannot be armed automatically.**
+
+Android 12's foreground-service launch restrictions allow a short list
+of triggers - boot completed, an exact alarm, a high-priority FCM
+message, a widget tap, a notification action, a geofence or
+activity-recognition transition - and a connectivity change is not one
+of them. So "the house wifi dropped, start watching" is precisely the
+pattern the restriction exists to prevent. The best available shape was
+a `registerNetworkCallback` PendingIntent posting "Left home - watch me
+back?" with an action to tap, because a notification action IS exempt.
+
+One tap, on a prompt nobody has to remember, is still a tap. A feature
+that has to be armed before every journey is a nuisance rather than a
+convenience, and the owner's call was to drop it rather than ship
+something that asks to be remembered.
+
+For the record, since the design work was done: the stop rules were
+going to be arrival, parked elsewhere (within ~100 m of one spot for 10
+minutes, that spot not being home) and a 90-minute backstop - whichever
+came first. Note that "too far away" is deliberately NOT a distance: a
+five-kilometre commute never trips a distance threshold, so the service
+would run all day, which is the failure the rule was for.
+
+Using the slow Geofencing API to ARM rather than to detect arrival
+would have been elegant - latency is irrelevant when you are leaving
+for hours, and a geofence transition is FGS-exempt - but registering a
+geofence that fires while the app is shut needs
+`ACCESS_BACKGROUND_LOCATION`, which drags the declaration and the video
+review back in for a convenience.
 
 ## What the walk said
 
@@ -216,13 +240,13 @@ garage door opened by driving past the house.
    GATES a control - "out of range, so unavailable, unless overridden".
    Offer-on-arrival gates nothing, so the setting currently means
    nothing. Keep it for a gating feature later, or remove it?
-2. **The phone.** With the app shut it cannot offer anything, and the
-   background mechanism that would fix that is refused on latency - see
-   "Two products". So the phone gets the same foreground watcher the car
-   does, which is useful in a cradle and close to pointless in a pocket.
-   If it is ever revisited, the response was already chosen: a
-   notification whose tap opens the app, so the press stays a deliberate
-   one, rather than a door-opening button on the lock screen.
+2. ~~The phone~~ - **settled.** The phone gets the same foreground
+   watcher the car does and nothing more: useful in a cradle, close to
+   pointless in a pocket, and that is the honest end of it. Both ways of
+   making it work while the app is shut are refused above - one on
+   latency, one on not being automatic. If it is ever revisited the
+   response is already chosen: a notification whose tap opens the app,
+   never a door-opening button on the lock screen.
 3. **Shipping the permission.** Nothing here reaches a release build
    until `ACCESS_FINE_LOCATION` is declared in one, which means
    rewriting docs/PRIVACY.md and answering Play's Data safety form.
