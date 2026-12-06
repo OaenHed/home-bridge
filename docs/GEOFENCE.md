@@ -68,12 +68,22 @@ the arrival it was meant to protect. Here wifi reaches 35-40 m, so:
 - 30 m fence: arrival declared at ~26 m, wifi back at 40 m. **Broken** -
   every arrival vetoed.
 - 50 m fence: arrival at ~46 m, wifi at 40 m. Works, with 6 m in hand.
-- **75 m fence: arrival at ~71 m, 31 m in hand.** The recommendation,
-  and still eighteen times the median error.
+- **75 m fence: arrival at ~71 m, 31 m in hand.** Settled on, and for
+  a better reason than the margin: 75 m is where the car turns onto the
+  street on the normal approach. The fence matches a decision point in
+  the drive rather than a number that merely clears the error bars, so
+  the announcement arrives when somebody is already thinking about
+  getting home.
 
 Arrival therefore fires while the phone is still on mobile data and
 ~30 m from rejoining the house network - which is the right order. The
 offer is waiting before the car has finished turning in.
+
+One consequence of picking the turn onto the street: an approach from
+the other direction crosses 75 m somewhere else entirely, and driving
+PAST the house on the way elsewhere crosses it too. Both produce an
+offer nobody asked for, which costs a glance - the whole reason this
+offers rather than acts.
 
 Unmeasured: anything past 55 m. The drive-in survey should go further
 out to confirm GPS holds at 4-5 m there, which it almost certainly does.
@@ -155,4 +165,4 @@ Nothing in the base acts on a door. That is the point of the split.
 2. **The phone.** With the app shut it cannot offer anything. Is a
    foreground-only fence worth having on the phone at all, or is this a
    car feature that the phone simply does not get?
-3. **The radius**, once the walk has been done.
+3. ~~The radius~~ - **settled at 75 m**, see above.
