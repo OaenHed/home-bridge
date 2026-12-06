@@ -12,12 +12,16 @@ import android.content.pm.PackageManager
  * whether the permission appears in the manifest at all, which decides
  * whether a control that would ask for it should be drawn.
  *
- * The manifest rather than BuildConfig, deliberately. What decides is
- * whether the permission was declared, and a build type is only how
- * that currently happens to be arranged: location is declared in the
- * debug manifest and nowhere else, so the shipped app requests nothing
- * and the features that need it are not offered. Reading BuildConfig
- * would be reading a proxy for the fact rather than the fact.
+ * The manifest rather than BuildConfig, deliberately: what decides is
+ * whether the permission was declared, and a build type is only ever a
+ * proxy for that. The proxy has already come apart once - location was
+ * debug-only while a fence was being measured and is now declared in
+ * the shipped app, so anything that had read BuildConfig to mean "may
+ * we ask for location" would quietly have said the wrong thing.
+ *
+ * It is still worth asking rather than assuming. A permission can be
+ * removed from a manifest, and a control that asks for one it was not
+ * granted the right to request is a crash in a build nobody tested.
  *
  * It is one object because it was briefly three copies of the same
  * `getPackageInfo` call - in the survey, in a place setting and in the
@@ -29,11 +33,12 @@ import android.content.pm.PackageManager
 class Declared(private val context: Context) {
 
     /**
-     * Whether a fence, a survey or anything else may ask where we are.
+     * Whether a fence may ask where we are.
      *
-     * False in the shipped app, which is what docs/PRIVACY.md says and
-     * what stays true until the owner decides otherwise - a Play Data
-     * safety decision, not a code change.
+     * True in the shipped app as of the version that gained a working
+     * geofence, and foreground only - there is no background location
+     * permission here, which is a different product and a different
+     * conversation with Play. See docs/GEOFENCE.md.
      */
     val location: Boolean
         get() = asks(Manifest.permission.ACCESS_FINE_LOCATION)

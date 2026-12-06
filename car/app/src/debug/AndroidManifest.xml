@@ -1,15 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Debug builds only, and the shipped app still asks for no
-         location permission at all - which is what docs/PRIVACY.md says.
-         It is here so a walk can be measured before any geofence is
-         designed: see diag/Survey.kt, which records accuracy and
-         distance travelled and never a coordinate. -->
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-
     <!-- So a survey can say "you are out of range now" to somebody
-         halfway down the road who is not looking at the screen. -->
+         halfway down the road who is not looking at the screen. Debug
+         only: the shipped app has no business buzzing a pocket, and
+         Survey.buzz fails quietly without this. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Debug builds only: lets the app reach a bridge over plain http on the

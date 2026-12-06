@@ -68,6 +68,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.bradallan.garagedoor.BuildConfig
 import com.bradallan.garagedoor.R
 import com.bradallan.garagedoor.config.Configurable
 import com.bradallan.garagedoor.config.HomeConfig
@@ -448,16 +449,17 @@ private const val LINES_SHOWN = 80
 /**
  * Measures a walk, where the build is allowed to.
  *
- * Offered only where the location permission is DECLARED, which is the
- * debug manifest and nowhere else - so a release build never draws this
- * and never asks for anything. See Survey, and docs/PRIVACY.md, which
- * says the shipped app requests no location permission and will go on
- * being true.
+ * Two conditions, and they stopped being the same one the day the
+ * shipped app started declaring a location permission. BuildConfig.DEBUG
+ * is the honest test for a WALK RECORDER - it is a development
+ * instrument, not a feature, and an owner who turns diagnostics on
+ * should not find one - and Declared.location is the honest test for
+ * whether anything may ask where we are at all.
  */
 @Composable
 private fun SurveyButton(config: HomeConfig, onLine: () -> Unit) {
     val context = LocalContext.current
-    if (!Declared(context).location) {
+    if (!BuildConfig.DEBUG || !Declared(context).location) {
         return
     }
 

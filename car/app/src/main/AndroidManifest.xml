@@ -4,6 +4,41 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!--
+        Precise location, to answer one question: are you arriving home?
+
+        FOREGROUND ONLY. There is deliberately no
+        ACCESS_BACKGROUND_LOCATION here - sampling happens while the home
+        screen is in front and stops when it is not, which is what
+        LifecycleResumeEffect in MainActivity enforces. The two are
+        different products and a different conversation with Play; see
+        docs/GEOFENCE.md.
+
+        The position is compared with a coordinate the owner captured by
+        standing somewhere, and then discarded. Nothing is transmitted,
+        nothing is written to the trace, and declining this leaves every
+        other part of the app working. docs/PRIVACY.md says so in the
+        words a user reads.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <!--
+        Required alongside FINE on Android 12 and higher, and not a
+        formality: the grant dialog offers "approximate" as a choice the
+        owner can make, so an app asking for precise location must cope
+        with being given coarse instead.
+
+        Coarse is good to something like a kilometre, which no fence can
+        use - and the honest behaviour falls out of the design rather
+        than needing a special case. Fence.sees asks that the whole
+        accuracy circle be on one side of the line before it says
+        anything, so a coarse fix straddles a 75 m fence, says nothing,
+        and overwrites nothing. Setting a centre refuses it out loud:
+        PlaceSetting waits for a fix worth keeping and then reports the
+        best it saw.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
     <!-- usesCleartextTraffic, and why it is not an oversight.
 
          The bridge is an HTTP server on the owner's own LAN, so this has

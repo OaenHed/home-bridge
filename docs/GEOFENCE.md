@@ -133,12 +133,19 @@ Built, as of 2026-12-06, in these pieces:
 | `Homecoming` | samples while the app is open and feeds every watch |
 | `Arrival` | what a crossing does. `Announce` or `Event`, chosen by the device |
 
-**Debug builds only, for now.** `ACCESS_FINE_LOCATION` is declared in
-the debug manifest and nowhere else, so in the shipped app
-`Declared.location` is false, nothing asks and nothing samples.
-docs/PRIVACY.md says the app requests no location permission and stays
-true until that is deliberately changed - which is a Play Data safety
-decision rather than a code change.
+**Shipped, foreground only.** `ACCESS_FINE_LOCATION` is in the main
+manifest as of 2026-12-06, so the published app asks for it when
+somebody sets a fence. That cost less than this note once implied:
+Play's Permissions declaration and its video review are triggered by
+`ACCESS_BACKGROUND_LOCATION`, not by foreground location, and the Data
+safety answers stay "no location collected or shared" because a fix is
+compared with a stored coordinate on the device and discarded.
+docs/PRIVACY.md says that in the words a user reads.
+
+The walk recorder is now gated on `BuildConfig.DEBUG` as well. Until
+this version "may we ask for location" and "is this a development
+build" were the same question; they are not any more, and a diagnostics
+panel should offer a log rather than an instrument.
 
 - **Centre**: captured, never typed. A button that says "here" and
   stores the current fix. No geocoder, no address, no postcode parsing -

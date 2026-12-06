@@ -44,12 +44,13 @@ import kotlin.math.roundToInt
  * the distance from wherever the survey was started. A trace gets pasted
  * into chats and bug reports; a house's latitude does not belong in one.
  *
- * **Debug builds only, by construction.** The location permission is
- * declared in the debug manifest and nowhere else, so in a release build
- * this class cannot run and the control that starts it is not offered -
- * see diag.Declared. The shipped app still requests no location
- * permission at all, which is what docs/PRIVACY.md says and what it
- * goes on saying until somebody decides to ship a geofence.
+ * **Debug builds only**, and now by a check rather than by an accident
+ * of the manifest: the shipped app declares a location permission
+ * because the geofence uses one, so "can we ask for location" no longer
+ * means "is this a development build". The control that starts this is
+ * drawn only when BuildConfig.DEBUG as well - see SurveyButton. An
+ * owner who switches diagnostics on should find a log, not an
+ * instrument.
  *
  * The fence built from these numbers is in config.Homecoming, and it
  * shares this survey's own LAN probe (net.Presence) rather than keeping
@@ -348,9 +349,9 @@ class Survey(
      * One short pulse. Not a notification: a notification while walking
      * is a thing to be read, and this is a thing to be felt.
      *
-     * Suppressed for the same reason start() is - VIBRATE is declared
-     * in the debug manifest and nowhere else, and the shipped app has
-     * no business asking for it. The try/catch is the real guard.
+     * Suppressed because VIBRATE is declared in the debug manifest and
+     * nowhere else - the shipped app has no business buzzing a pocket.
+     * The try/catch is the real guard.
      */
     @SuppressLint("MissingPermission")
     private fun buzz() {

@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 import com.bradallan.garagedoor.R
 import com.bradallan.garagedoor.diag.Declared
 
@@ -221,6 +223,14 @@ private fun showOnAMap(context: Context, place: Place): String? {
  * A composable rather than a callback soup so that leaving the screen
  * takes the listener with it - DisposableEffect is the one mechanism
  * here that cannot be forgotten.
+ *
+ * **It gives up out loud**, and that matters more since the shipped app
+ * started asking for location. The grant dialog on Android 12 and
+ * higher offers "approximate", which is good to something like a
+ * kilometre; an owner who picks it would otherwise watch "taking a
+ * fix..." forever, with nothing on the screen saying why. So after
+ * [GIVE_UP_MILLIS] it reports the best accuracy it actually saw, which
+ * names the problem precisely enough to act on.
  */
 @SuppressLint("MissingPermission")
 @Composable
@@ -230,19 +240,22 @@ private fun CaptureOneFix(
     onGiveUp: (String) -> Unit
 ) {
     val context = LocalContext.current
+    // Shared with the timer below. The listener fires on the main
+    // thread and so does the timeout, so there is no race to arbitrate.
+    val sightings = remember { Sightings() }
+
+    LaunchedEffect(Unit) {
+        delay(GIVE_UP_MILLIS)
+        onGiveUp(sightings.complaint(wantedMetres))
+    }
+
     DisposableEffect(Unit) {
         val locations =
             context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        var best: Location? = null
 
         val listener = object : LocationListener {
             override fun onLocationChanged(fix: Location) {
-                // Keep the best seen, in case nothing ever reaches the
-                // bar: a fence centred on 30m is worth more than one
-                // the owner could not set at all.
-                if (best == null || fix.accuracy < best!!.accuracy) {
-                    best = fix
-                }
+                sightings.saw(fix.accuracy)
                 if (fix.accuracy <= wantedMetres) {
                     onFix(Place(fix.latitude, fix.longitude))
                 }
@@ -275,3 +288,45 @@ private fun CaptureOneFix(
         }
     }
 }
+
+/**
+ * How good the fixes have been, so giving up can say something useful.
+ *
+ * The best accuracy rather than the last, because the complaint is
+ * about the best this device could manage: "nothing better than 1200 m"
+ * is a diagnosis, and "the most recent one was poor" is not.
+ */
+private class Sightings {
+
+    private var best: Float? = null
+
+    fun saw(accuracyMetres: Float) {
+        val seen = best
+        if (seen == null || accuracyMetres < seen) {
+            best = accuracyMetres
+        }
+    }
+
+    fun complaint(wantedMetres: Float): String {
+        val seen = best ?: return "no fix - is location switched on?"
+        if (seen > COARSE_METRES) {
+            // Almost certainly "approximate" was granted rather than
+            // precise. Said as a measurement rather than a guess about
+            // which radio button somebody pressed.
+            return "only accurate to %.0fm - needs precise location".format(seen)
+        }
+        return "best was %.0fm, wanted %.0fm - try outdoors".format(seen, wantedMetres)
+    }
+
+    private companion object {
+        /** Past this, no fence could use it whatever granted it. */
+        const val COARSE_METRES = 200f
+    }
+}
+
+/**
+ * Long enough for a cold GPS, short enough to be a wait rather than a
+ * hang. The walk measured five seconds to the first fix inside 10 m,
+ * from a screen that had just woken.
+ */
+private const val GIVE_UP_MILLIS = 25_000L

@@ -32,12 +32,10 @@ import kotlinx.coroutines.launch
  * MEANS: the geometry is [Fence]'s, the veto is [Homeward]'s, and the
  * response is the device's.
  *
- * **Debug builds only, by construction**, exactly as the survey is: the
- * location permission is declared in the debug manifest and nowhere
- * else, so Declared.location is false in a release build and nothing
- * ever asks. docs/PRIVACY.md says the shipped app requests no location
- * permission, and that stays true until the owner decides to ship this -
- * which is a Play Data safety decision, not a code change.
+ * **Shipped**, as of this version. The foreground permission is in the
+ * main manifest and is asked for when somebody sets a fence; declining
+ * it leaves every other part of the app working and this simply never
+ * starts. docs/PRIVACY.md says what is collected, which is nothing.
  *
  * **No coordinates are logged.** Fixes are compared against a stored
  * centre and thrown away. A trace gets pasted into chats; a house's
