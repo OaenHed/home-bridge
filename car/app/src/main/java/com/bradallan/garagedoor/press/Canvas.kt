@@ -61,7 +61,7 @@ class ObservedCanvas(
     val appearance: StateFlow<Appearance> = shown.asStateFlow()
 
     /**
-     * Say something over whatever is already showing.
+     * Offer this control, over whatever is already showing.
      *
      * The only thing here that reads before it writes, and the only
      * thing entitled to: a remark belongs to the SURFACE rather than to
@@ -76,8 +76,8 @@ class ObservedCanvas(
      * routine a device has, so that the one object that knows the
      * colour could repeat it.
      */
-    fun remark(words: String) {
-        show(shown.value.saying(words))
+    fun announce(words: String) {
+        show(shown.value.arriving(words))
     }
 
     override fun show(look: Appearance) {

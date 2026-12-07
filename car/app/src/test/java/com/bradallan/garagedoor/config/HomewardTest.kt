@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -107,6 +108,32 @@ class HomewardTest {
         assertEquals(resting.colour, said.colour)
         assertEquals(resting.motion, said.motion)
         assertTrue(said.pressable)
+    }
+
+    @Test
+    fun `an arrival takes the surface`() = runTest {
+        // The whole point of noticing. A caption under nine identical
+        // squares is a notification nobody acts on from a driver's
+        // seat; this is what makes the door one press away when you
+        // look up.
+        val (homeward, canvas, _) = watching()
+        val lan = Asked(answer = false)
+
+        homeward.sees(street, 5f, lan::probe)
+        homeward.sees(home, 5f, lan::probe)
+
+        assertTrue(canvas.appearance.value.offering)
+    }
+
+    @Test
+    fun `nothing is offered until something arrives`() = runTest {
+        val (homeward, canvas, _) = watching()
+        val lan = Asked(answer = true)
+
+        homeward.sees(street, 5f, lan::probe)
+        homeward.sees(home, 5f, lan::probe)
+
+        assertFalse("vetoed - no offer", canvas.appearance.value.offering)
     }
 
     @Test

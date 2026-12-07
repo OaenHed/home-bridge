@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bradallan.garagedoor.R
@@ -47,9 +48,20 @@ import com.bradallan.garagedoor.press.Appearance
 import com.bradallan.garagedoor.press.Control
 import com.bradallan.garagedoor.press.Motion
 import kotlinx.coroutines.delay
+import kotlin.math.ceil
+import kotlin.math.sqrt
 
 private const val SLOT_COUNT = 9
 private const val SLOTS_PER_ROW = 3
+
+/**
+ * How much of the grid's square a taking-over glyph fills.
+ *
+ * Smaller than a slot's own fraction (0.72) on purpose: at this size the
+ * glyph is the whole screen's subject, and filling the square edge to
+ * edge reads as a mistake rather than as emphasis.
+ */
+private const val OFFER_GLYPH_FRACTION = 0.62f
 
 /** Interrupt: hard on, hard off. Not decoration. */
 private const val BLINK_MILLIS = 250L
@@ -82,6 +94,54 @@ fun ControlTile(
     onPress: (Control) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Collected in ONE fixed pass, before anything is chosen. Doing it
+    // inside a search would make the number of composable calls depend
+    // on which control happened to be speaking, and Compose cannot keep
+    // a slot table straight when the shape of a composition changes
+    // between frames.
+    val looks = controls.map { it.appearance.collectAsStateWithLifecycle() }
+
+    // EVERY control offering itself, not the first.
+    //
+    // Arriving at a house with a garage door and a front door lock
+    // crosses two fences within metres of each other, so more than one
+    // offer at a time is the ordinary case rather than a corner. The
+    // surface answers it by showing the SET that arrived, which needs
+    // no rule about which device wins and no queue of offers appearing
+    // one after another at somebody who is parking.
+    val offered = controls.indices.filter { looks[it].value.offering }
+    val offerKey = offered.joinToString(",") {
+        controls[it].id + ":" + looks[it].value.caption
+    }
+
+    // Every offer expires. Without this a false trigger - a road driven
+    // past without stopping - would hold the grid hostage until
+    // somebody pressed something.
+    var standing by remember { mutableStateOf(false) }
+    LaunchedEffect(offerKey) {
+        standing = offerKey.isNotEmpty()
+        if (standing) {
+            delay(surface.offerMillis())
+            standing = false
+        }
+    }
+    val offering = if (standing) offered else emptyList()
+
+    val speaking = when {
+        // One arrival names itself, because "Welcome home" under a
+        // single glyph could be about any of nine devices.
+        offering.size == 1 -> looks[offering.first()].value.caption?.let {
+            controls[offering.first()].name + SEPARATOR + it
+        }
+        // Several, and the words are the same words. Naming one of them
+        // would be naming the wrong one; the glyphs say which devices
+        // are on offer and the line says what happened.
+        offering.size > 1 -> looks[offering.first()].value.caption
+        else -> controls.indices.firstNotNullOfOrNull { slot ->
+            looks[slot].value.caption?.let { controls[slot].name + SEPARATOR + it }
+        }
+    }
+
     Column(
         modifier = modifier
             .background(
@@ -92,9 +152,105 @@ fun ControlTile(
     ) {
         TileHeading(title, surface, onSettings)
         Spacer(Modifier.height(surface.padding))
-        ControlGrid(controls, surface, onPress)
+        if (offering.isNotEmpty()) {
+            OfferedControls(offering.map { controls[it] to looks[it].value }, surface, onPress)
+        } else {
+            ControlGrid(controls, surface, onPress)
+        }
         Spacer(Modifier.height(surface.gap))
-        ControlStatusLine(controls, surface)
+        ControlStatusLine(
+            speaking = speaking,
+            surface = surface,
+            holdMillis = if (offering.isNotEmpty()) {
+                surface.offerMillis()
+            } else {
+                surface.remarkMillis()
+            }
+        )
+    }
+}
+
+/**
+ * Whatever arrived, taking the whole grid between them.
+ *
+ * What an arrival looks like. The grid's entire space given to the
+ * devices on offer, because the thing being offered has to be noticed
+ * and pressed by somebody who has just turned into their own street and
+ * is not studying the screen - and a caption under nine identical
+ * squares is neither.
+ *
+ * ONE offer fills the square; two sit side by side; three or four take
+ * a quarter each. The rule is the smallest square arrangement that
+ * holds them, so each glyph is as large as the number allows - and in
+ * the degenerate case where everything in the house arrives at once it
+ * collapses to about the size of the ordinary grid, which is the honest
+ * answer: if nine devices are on offer, none of them is special.
+ *
+ * Several at once is the ORDINARY case rather than a corner. A house
+ * with a garage door and a front door lock crosses two fences within
+ * metres of each other, so "which one wins" would be a question asked
+ * on most arrivals, and every answer to it is wrong. Showing the set
+ * asks nothing.
+ *
+ * It occupies exactly the space the grid did, so nothing below it
+ * moves.
+ *
+ * It decides nothing. Whether to be here at all is the look's
+ * (Appearance.offering), how long is the surface's (offerMillis), and
+ * what a press means is the control's, exactly as in a slot.
+ */
+@Composable
+private fun OfferedControls(
+    offers: List<Pair<Control, Appearance>>,
+    surface: HomeSurface,
+    onPress: (Control) -> Unit
+) {
+    val side = surface.slot * SLOTS_PER_ROW + surface.gap * (SLOTS_PER_ROW - 1)
+    val columns = ceil(sqrt(offers.size.toDouble())).toInt().coerceAtLeast(1)
+    val rows = ceil(offers.size.toDouble() / columns).toInt().coerceAtLeast(1)
+    val cell = (side - surface.gap * (columns - 1)) / columns
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(side),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(surface.gap)) {
+            for (row in 0 until rows) {
+                Row(horizontalArrangement = Arrangement.spacedBy(surface.gap)) {
+                    for (column in 0 until columns) {
+                        val offer = offers.getOrNull(row * columns + column) ?: continue
+                        OfferedControl(offer.first, offer.second, cell, onPress)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One of them, at whatever size the arrangement allows. */
+@Composable
+private fun OfferedControl(
+    control: Control,
+    look: Appearance,
+    side: Dp,
+    onPress: (Control) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(side)
+            .clickable(enabled = look.pressable) { onPress(control) },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(control.glyph),
+            contentDescription = control.name,
+            tint = colorResource(look.colour),
+            modifier = Modifier
+                .size(side * OFFER_GLYPH_FRACTION)
+                .alpha(alphaFor(look.motion))
+        )
     }
 }
 
@@ -262,24 +418,22 @@ private fun VacantSlot(surface: HomeSurface) {
  * reason the name is settable.
  */
 @Composable
-private fun ControlStatusLine(controls: List<Control>, surface: HomeSurface) {
-    // Collected in a fixed pass, one per control, BEFORE anything is
-    // chosen. Collecting inside the search would make the number of
-    // composable calls depend on which control happened to be speaking,
-    // and Compose cannot keep a slot table straight when the shape of a
-    // composition changes between frames.
-    val looks = controls.map { it.appearance.collectAsStateWithLifecycle() }
-    val speaking = controls.indices.firstNotNullOfOrNull { slot ->
-        looks[slot].value.caption?.let { controls[slot].name + SEPARATOR + it }
-    }
-
+private fun ControlStatusLine(
+    speaking: String?,
+    surface: HomeSurface,
+    /**
+     * How long it stands. A remark is read and goes; an offer has to
+     * still be there when somebody looks up from parking, so the words
+     * under a takeover last as long as the takeover does.
+     */
+    holdMillis: Long
+) {
     var showing by remember { mutableStateOf(true) }
-    val life = surface.remarkMillis()
 
     LaunchedEffect(speaking) {
         showing = speaking != null
         if (speaking != null) {
-            delay(life)
+            delay(holdMillis)
             showing = false
         }
     }

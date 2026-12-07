@@ -99,16 +99,20 @@ class Control(
     }
 
     /**
-     * Say one thing on the status line, over whatever is showing.
+     * Offer this control to whoever is looking.
      *
      * The ANNOUNCE half of the geofence split - see docs/GEOFENCE.md.
-     * It touches nothing else: no object changes hands, no colour moves,
-     * and the control is as pressable afterwards as it was before,
-     * because nothing about the device has changed. Something happened
-     * near it.
+     * The control takes the surface, says [words], and keeps everything
+     * else: no object changes hands, no colour moves, and it is as
+     * pressable afterwards as it was before. Nothing about the DEVICE
+     * has changed - it is simply being put in front of somebody who has
+     * just arrived, with one press between them and the door.
+     *
+     * It ends on its own: the surface holds it for a while, and any
+     * press draws a new look over it.
      */
-    fun remark(words: String) {
-        canvas.remark(words)
+    fun announce(words: String) {
+        canvas.announce(words)
     }
 
     /**

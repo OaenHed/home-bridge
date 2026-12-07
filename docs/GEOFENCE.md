@@ -249,12 +249,31 @@ panel should offer a log rather than an instrument.
 The base offers two responses and the device picks, by overriding
 `DeviceConfig.arrival`:
 
-- **Announce** - the status line the tile already owns: "Garage  -
-  Welcome home", under the owner's own name for the door, faded by the
-  surface after a glance. On Android Automotive a system toast is the
-  wrong instrument: surfacing anything while driving is governed by
-  distraction rules, and the tile's own line is both allowed and already
-  there. Every device currently picks this.
+- **Announce** - the arriving device TAKES THE GRID. All nine slots
+  become one glyph, with "Garage  -  Welcome home" under it, held for
+  45 seconds and then gone. Every device currently picks this.
+
+  The first version of this was a caption on the status line and it was
+  wrong, instructively. It drew for four seconds, which is a
+  notification rather than an offer - the owner missed it entirely
+  while looking at the screen - and a caption under nine identical
+  squares is not something anybody acts on from a driver's seat. An
+  offer has to be a TARGET: large enough to hit without hunting for it,
+  standing long enough to survive parking and looking up.
+
+  On Android Automotive a system toast is the wrong instrument anyway -
+  surfacing anything while driving is governed by distraction rules -
+  and a control the app already owns, drawn large, is both allowed and
+  the right size for the job.
+
+  **More than one can arrive**, and it is the ordinary case rather than
+  a corner: a garage door and a front door lock at one house cross two
+  fences within metres of each other. The surface shows the SET - one
+  offer fills the square, two sit side by side, four take a quarter
+  each - so there is no rule about which device wins, and no queue of
+  offers appearing one after another at somebody who is parking. Nine
+  at once collapses to the size of the ordinary grid, which is the
+  honest answer: if everything is on offer, nothing is special.
 - **Event** - `Press.arrived()`, offered to whoever speaks for the
   control. Nothing overrides it yet, so an `Event` today is silence -
   it is the named, reachable hook for the device that wants one, with

@@ -66,6 +66,22 @@ interface HomeSurface {
      * contradiction is no longer expressible.
      */
     fun remarkMillis(): Long
+
+    /**
+     * How long an OFFER stands before the grid comes back.
+     *
+     * Nothing like a remark, and the difference is the whole reason it
+     * is a second figure. A remark is read; an offer is ACTED ON, and
+     * the time it needs is the time between crossing the fence and
+     * getting out of the car - turning in, stopping, looking up. Four
+     * seconds would be gone before anybody had parked.
+     *
+     * The surface's business for the same reason the remark's life is:
+     * this object already owns how tall the status line is and how long
+     * a glance lasts. It is also what stops a false trigger holding the
+     * grid hostage - every offer expires on its own.
+     */
+    fun offerMillis(): Long
 }
 
 /**
@@ -84,6 +100,19 @@ abstract class HomeSurfaceBase : HomeSurface {
      */
     override fun remarkMillis(): Long {
         return minOf(GLANCE_MILLIS, MAX_REMARK_MILLIS)
+    }
+
+    /**
+     * Long enough to park and look up; short enough that an offer
+     * nobody wanted is gone before it becomes furniture.
+     *
+     * Shared by both surfaces, like the remark, because inventing a
+     * difference between a dashboard and a hand here would be guessing.
+     * The measured drive says the fence is crossed at the turn onto the
+     * street, which is well under a minute from standing at the door.
+     */
+    override fun offerMillis(): Long {
+        return OFFER_MILLIS
     }
 
 
@@ -132,6 +161,9 @@ class CarSurface : HomeSurfaceBase() {
 
 /** A device's own caption: long enough to read in passing. */
 private const val GLANCE_MILLIS = 4_000L
+
+/** An arrival, from the turn onto the street to standing at the door. */
+private const val OFFER_MILLIS = 45_000L
 
 /**
  * Nothing said into the status line is allowed to become furniture.

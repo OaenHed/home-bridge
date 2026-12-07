@@ -35,7 +35,29 @@ class Appearance(
      * do: a control that silently swallows a press reads as broken, and
      * the cure for a broken button is pressing it harder.
      */
-    val pressable: Boolean = true
+    val pressable: Boolean = true,
+
+    /**
+     * Whether this control is OFFERING itself, and wants the surface.
+     *
+     * The tile holds nine slots and this says "give me all of them".
+     * Arriving home is the case it exists for: an offer that has to be
+     * noticed and acted on from a driver's seat cannot be a caption
+     * under a grid of nine identical squares. One glyph at nine times
+     * the size is a target somebody can hit without looking for it.
+     *
+     * It is a property of the LOOK rather than an instruction to the
+     * view, for the same reason the colour is. The object that knows
+     * what happened says so; the surface decides what nine slots'
+     * worth of space actually looks like, and how long it is held -
+     * see HomeSurface.offerMillis.
+     *
+     * It ends by itself. Any later look replaces this one, so pressing
+     * the offer returns the grid as a consequence of the press being
+     * drawn rather than through anything that has to remember to tidy
+     * up.
+     */
+    val offering: Boolean = false
 ) {
 
     /**
@@ -67,7 +89,8 @@ class Appearance(
             colour = colour,
             motion = Motion.BLINKING,
             caption = caption,
-            pressable = pressable
+            pressable = pressable,
+            offering = offering
         )
     }
 
@@ -91,7 +114,27 @@ class Appearance(
             colour = colour,
             motion = motion,
             caption = words,
-            pressable = pressable
+            pressable = pressable,
+            offering = offering
+        )
+    }
+
+    /**
+     * The same look, saying [words], and asking for the whole surface.
+     *
+     * The difference between this and [saying] is the difference between
+     * telling somebody something and putting it in front of them. A
+     * remark is for a thing that happened; this is for a thing on
+     * offer, which somebody is meant to be able to ACT on - and on a
+     * car that means a target big enough to hit at a glance.
+     */
+    fun arriving(words: String): Appearance {
+        return Appearance(
+            colour = colour,
+            motion = motion,
+            caption = words,
+            pressable = pressable,
+            offering = true
         )
     }
 
@@ -99,6 +142,9 @@ class Appearance(
         val parts = mutableListOf("colour=$colour", "motion=$motion")
         if (!pressable) {
             parts += "unpressable"
+        }
+        if (offering) {
+            parts += "offering"
         }
         if (caption != null) {
             parts += "\"$caption\""

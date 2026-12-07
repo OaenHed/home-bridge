@@ -39,18 +39,25 @@ interface Arrival {
 }
 
 /**
- * Says so, and that is all.
+ * Puts the device in front of whoever arrived.
  *
- * On Android Automotive a system toast is the wrong instrument -
- * surfacing anything while driving is governed by distraction rules -
- * and the tile already owns a line that is both allowed and already on
- * screen. It reads "Garage  -  Welcome home", under the owner's own
- * name for the door, and the surface fades it by itself.
+ * The control takes the whole grid - one glyph at nine slots' worth of
+ * size, its name, and "Welcome home" - and holds it while an arrival is
+ * worth acting on. On Android Automotive a system toast is the wrong
+ * instrument, because surfacing anything while driving is governed by
+ * distraction rules; a control the app already owns, drawn large enough
+ * to hit without looking for it, is both allowed and the right size for
+ * the job.
+ *
+ * A caption under a grid of nine identical squares was the first
+ * attempt and was not an offer at all - it was a notification nobody
+ * would act on from a driver's seat. The whole point of noticing an
+ * arrival is that the door is one press away when you look up.
  */
 class Announce(private val words: String) : Arrival {
 
     override suspend fun arrived(control: Control) {
-        control.remark(words)
+        control.announce(words)
     }
 }
 
