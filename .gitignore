@@ -37,3 +37,8 @@ car/local.properties
 
 # Visual Studio
 .vs/
+
+# Kotlin compiler crash dumps. Build output, and they only exist when
+# something went wrong - which is exactly when they get swept up by an
+# "add everything" commit.
+car/.kotlin/
