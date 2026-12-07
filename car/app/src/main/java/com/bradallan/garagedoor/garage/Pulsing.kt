@@ -310,10 +310,25 @@ class Pulsing(
         believed: DoorStatus?,
         rereads: Boolean
     ): Press {
-        canvas.show(settled)
+        // STILLED, whatever it was doing a moment ago.
+        //
+        // A door that is still reported moving when the routine stops
+        // watching settles on a BREATHING look - and breathing means
+        // "working", so the tile went on saying the app was doing
+        // something for as long as the screen was left alone.
+        // Twenty-four seconds, in the case that found this, over a door
+        // that had stopped moving within six.
+        //
+        // Nothing redraws it either, because nothing polls here by
+        // instruction, so the lie had no end: the next press was the
+        // only thing that could clear it. The caption and the colour
+        // still say what was last read, which is the honest part - only
+        // the claim of activity goes.
+        val still = settled.stilled()
+        canvas.show(still)
         return AtRest(
             canvas,
-            settled,
+            still,
             next = {
                 Pulsing(canvas, opener, look, pulses, pulses.next(believed), flashMillis)
             },

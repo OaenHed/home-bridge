@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -240,7 +241,24 @@ class PulsingTest {
         advanceTimeBy(200)
         runCurrent()
         run.join()
-        assertEquals("then back to the door itself", Motion.BREATHING, canvas.shown.last().motion)
+
+        // Back to the door itself - which is what this test is about,
+        // and it is the COLOUR and the words that say so.
+        //
+        // It used to assert BREATHING here. That was pinning a thing
+        // that turned out to be wrong: a routine which has finished and
+        // handed over is not working on anything, and nothing will ever
+        // redraw it, so an animation left running is the screen
+        // claiming activity it cannot see. A door genuinely moving says
+        // so in its caption, which is as much as this app honestly
+        // knows once it has stopped watching. See Appearance.stilled.
+        assertNotEquals(
+            "no longer the held grey",
+            R.color.polestar_disabled,
+            canvas.shown.last().colour
+        )
+        assertEquals("Opening...", canvas.shown.last().caption)
+        assertEquals(Motion.STEADY, canvas.shown.last().motion)
     }
 
     @Test

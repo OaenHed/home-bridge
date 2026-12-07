@@ -138,6 +138,31 @@ class Appearance(
         )
     }
 
+    /**
+     * The same look, with nothing moving.
+     *
+     * A control at rest is a control this app is no longer doing
+     * anything about, and motion here means activity: BREATHING is
+     * "working", BLINKING is "this is news". Either of them left
+     * running over a control nobody is working on is the screen
+     * claiming something that is not happening.
+     *
+     * It is the LOOK's to answer rather than the routine's, because the
+     * routine would have to know which of three motions it might be
+     * holding and reproduce everything else about the look to change
+     * one field - which is how a colour and a caption end up disagreeing
+     * with each other.
+     */
+    fun stilled(): Appearance {
+        return Appearance(
+            colour = colour,
+            motion = Motion.STEADY,
+            caption = caption,
+            pressable = pressable,
+            offering = offering
+        )
+    }
+
     fun describe(): String {
         val parts = mutableListOf("colour=$colour", "motion=$motion")
         if (!pressable) {
