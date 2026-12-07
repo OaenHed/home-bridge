@@ -223,6 +223,22 @@ panel should offer a log rather than an instrument.
   and nothing for somebody to mistype. The coordinate is stored in
   app-private preferences with backup disabled, and never written to the
   trace, which gets pasted into chats.
+
+  **Typed coordinates are not the escape hatch**, and the argument for
+  them is a trap worth naming because it has already been made once. It
+  goes: the objection to typing was that a pair of decimals cannot be
+  checked by eye, the map button now checks them, therefore typing is
+  fine. The flaw is that verifiable is not the same as usable - nobody
+  knows their own house's latitude, so this is an affordance for
+  developers wearing the clothes of a feature.
+
+  If capture ever proves insufficient, the human answers are a map
+  picker or an address, in that order, and both cost something real: a
+  map SDK and tiles from Google, or a geocoder that sends the home
+  address off the device in an app whose whole pitch is that nothing
+  leaves it. Neither is needed yet, because enrolment REQUIRES being on
+  the house network - so first setup happens at the house by
+  construction, which is exactly where the button works.
 - **Radius**: metres, floored at whatever the survey says is honest.
   Below that figure a fence is noise with a number on it.
 - **Transition**: entered, left, or dwelling. Arrival is "entered after
