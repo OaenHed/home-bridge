@@ -68,6 +68,7 @@ async def run(
     config: BridgeConfig,
     source: Path | None = None,
     only: str | None = None,
+    store: Path | None = None,
 ) -> int:
     """Probe one door's opener, or every door that has one.
 
@@ -83,11 +84,11 @@ async def run(
     if source is not None:
         print(f"config read from: {source}")
 
-    wired = _declared(config) or _from_config_sections(config)
+    wired = _declared(config, store) or _from_config_sections(config)
     if only is not None:
         wired = [entry for entry in wired if entry[0] == only]
         if not wired:
-            known = _declared(config) or _from_config_sections(config)
+            known = _declared(config, store) or _from_config_sections(config)
             print(f"no door called {only!r}. Declared: "
                   + (", ".join(name for name, _, _ in known) or "none"))
             return 2
@@ -107,7 +108,9 @@ async def run(
     return worst
 
 
-def _declared(config: BridgeConfig) -> list[tuple[str, str, MerossConfig]]:
+def _declared(
+    config: BridgeConfig, store: Path | None = None
+) -> list[tuple[str, str, MerossConfig]]:
     """The devices the bridge actually drives.
 
     WHY THIS EXISTS. The probe read `config.doors` - the [[door]] sections
@@ -122,14 +125,30 @@ def _declared(config: BridgeConfig) -> list[tuple[str, str, MerossConfig]]:
     from ..config import state_file
     from ..declared import DeclarationError, DeclaredDevices
 
+    # Said out loud, because getting it wrong is silent otherwise.
+    #
+    # Run BY HAND there is no $STATE_DIRECTORY - systemd sets that for
+    # the service and for nothing else - so this falls back to the
+    # config's own directory, which on the Pi is /opt/garagebridge and
+    # holds no catalogue at all. The result was "no door called
+    # 'garage'" about a door the service drives, with nothing on screen
+    # saying which file had been read. Hence --store, and hence this
+    # line.
+    path = store if store is not None else state_file(config, "catalogue.json")
+    print(f"devices read from: {path}")
+    if not path.exists():
+        print("  that file does not exist. On the Pi the devices live in")
+        print("  /var/lib/garagebridge/catalogue.json - pass it with --store.")
+        return []
+
     try:
-        store = DeclaredDevices(state_file(config, "catalogue.json"))
+        declared = DeclaredDevices(path)
     except (DeclarationError, OSError) as error:
         print(f"could not read the declared devices: {error}")
         return []
 
     found: list[tuple[str, str, MerossConfig]] = []
-    for spec in store.devices:
+    for spec in declared.devices:
         values = spec.values
         if "device_uuid" not in values:
             # A simulated door, or some other family. Not a thing with an
@@ -244,8 +263,12 @@ async def probe_one(meross: MerossConfig) -> int:
     return 1
 
 
-def run_probe(config_path: Path, door: str | None = None) -> int:
+def run_probe(
+    config_path: Path, door: str | None = None, store: Path | None = None
+) -> int:
     from ..config import load_config
 
     resolved = config_path.resolve()
-    return asyncio.run(run(load_config(resolved), source=resolved, only=door))
+    return asyncio.run(
+        run(load_config(resolved), source=resolved, only=door, store=store)
+    )

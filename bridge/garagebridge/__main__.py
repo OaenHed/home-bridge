@@ -79,6 +79,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="probe only this door's opener (default: all of them)",
     )
+    probe.add_argument(
+        "--store",
+        type=Path,
+        default=None,
+        help="where the declared devices live "
+        "(/var/lib/garagebridge/catalogue.json on the Pi)",
+    )
 
     return parser
 
@@ -104,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "probe":
         from .meross.probe import run_probe
 
-        return run_probe(args.config, args.door)
+        return run_probe(args.config, args.door, args.store)
 
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
