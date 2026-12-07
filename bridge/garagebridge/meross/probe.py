@@ -83,26 +83,79 @@ async def run(
     if source is not None:
         print(f"config read from: {source}")
 
-    doors = [door for door in config.doors if only is None or door.identifier == only]
-    if only is not None and not doors:
-        print(f"no door called {only!r}. Configured: "
-              + ", ".join(door.identifier for door in config.doors))
-        return 2
+    wired = _declared(config) or _from_config_sections(config)
+    if only is not None:
+        wired = [entry for entry in wired if entry[0] == only]
+        if not wired:
+            known = _declared(config) or _from_config_sections(config)
+            print(f"no door called {only!r}. Declared: "
+                  + (", ".join(name for name, _, _ in known) or "none"))
+            return 2
 
-    wired = [door for door in doors if door.meross is not None]
     if not wired:
-        print("No [door.meross] section in THAT file - nothing to probe.")
-        print("The live config the daemon uses is /opt/garagebridge/config.toml;")
-        print("pass it explicitly with --config if this is the staged copy.")
+        print("Nothing with a Meross behind it. Devices are declared on the")
+        print("admin page and kept beside the tokens, not in config.toml;")
+        print("an empty list here means none of them is a Meross.")
         return 2
 
     worst = 0
-    for door in wired:
+    for identifier, name, meross in wired:
         if len(wired) > 1:
-            print(f"== {door.identifier} ({door.name}) ==")
-        worst = max(worst, await probe_one(door.meross))
+            print(f"== {identifier} ({name}) ==")
+        worst = max(worst, await probe_one(meross))
         print()
     return worst
+
+
+def _declared(config: BridgeConfig) -> list[tuple[str, str, MerossConfig]]:
+    """The devices the bridge actually drives.
+
+    WHY THIS EXISTS. The probe read `config.doors` - the [[door]] sections
+    - and those have been empty since devices moved to the admin page and
+    the catalogue beside the tokens. So it answered "no door called
+    'garage'" about a door the service had just logged itself driving,
+    which is the worst kind of wrong: confidently, about the right name.
+
+    Read from the same file the service reads, so the two cannot disagree
+    about what exists.
+    """
+    from ..config import state_file
+    from ..declared import DeclarationError, DeclaredDevices
+
+    try:
+        store = DeclaredDevices(state_file(config, "catalogue.json"))
+    except (DeclarationError, OSError) as error:
+        print(f"could not read the declared devices: {error}")
+        return []
+
+    found: list[tuple[str, str, MerossConfig]] = []
+    for spec in store.devices:
+        values = spec.values
+        if "device_uuid" not in values:
+            # A simulated door, or some other family. Not a thing with an
+            # address to probe, and not an error either.
+            continue
+        found.append((
+            spec.identifier,
+            spec.name,
+            MerossConfig(
+                host=str(values.get("host", "")),
+                device_key=str(values.get("device_key", "")),
+                device_uuid=str(values["device_uuid"]),
+                channel=int(values.get("channel", 0) or 0),
+                device_mac=str(values.get("device_mac", "")),
+            ),
+        ))
+    return found
+
+
+def _from_config_sections(config: BridgeConfig) -> list[tuple[str, str, MerossConfig]]:
+    """The old [[door]] sections, for a bridge that still has them."""
+    return [
+        (door.identifier, door.name, door.meross)
+        for door in config.doors
+        if door.meross is not None
+    ]
 
 
 async def _door_config(url: str, key: str, sender: str) -> None:
