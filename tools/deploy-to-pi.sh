@@ -42,7 +42,23 @@ for script in "$REPO"/bridge/deploy/*.sh "$REPO"/tools/*.sh; do
     fi
 done
 
-echo "==> shipping bridge/ to $TARGET"
+# Stamp what is being shipped, because the Pi cannot work it out later:
+# it has no checkout and no git, and /opt is unreadable without root. The
+# bridge logs this line at startup - see garagebridge/revision.py, which
+# exists because "is the fix deployed?" was twice unanswerable.
+STAMP="$REPO/bridge/REVISION"
+if git -C "$REPO" rev-parse --short HEAD >/dev/null 2>&1; then
+    DIRTY=""
+    git -C "$REPO" diff --quiet HEAD -- bridge || DIRTY="+dirty"
+    REV="$(git -C "$REPO" rev-parse --short HEAD)$DIRTY"
+else
+    # Honest rather than silent. A tree with no git is a legitimate
+    # way to deploy and an illegitimate way to pretend you know what
+    # is on the Pi.
+    REV="no git here"
+fi
+echo "$REV, staged $(date '+%Y-%m-%d %H:%M')" > "$STAMP"
+echo "==> shipping bridge/ to $TARGET ($(cat "$STAMP"))"
 tar -C "$REPO" -cz \
     --exclude='__pycache__' --exclude='.pytest_cache' --exclude='config.toml' \
     bridge | "${SSH[@]}" 'rm -rf ~/garagebridge-incoming && mkdir -p ~/garagebridge-incoming && tar -xz -C ~/garagebridge-incoming'

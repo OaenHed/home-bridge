@@ -10,6 +10,10 @@ car/keystore.properties
 *.jks
 *.keystore
 
+# Written by tools/deploy-to-pi.sh at staging time, so it describes one
+# deploy from one machine rather than the source. See revision.py.
+bridge/REVISION
+
 # Bridge runtime state. Hashes rather than secrets, but it describes which
 # devices can open a particular garage and when each last did - local
 # state, not source.

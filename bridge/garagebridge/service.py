@@ -26,10 +26,12 @@ from .tokens import TokenStore
 from .catalogue import Catalogue
 from .config import BridgeConfig, state_file
 from .declared import DeclaredDevices, specs_from_config
+from .controller import DEFAULT_PULSE_SPACING_SECONDS
 from .device import SystemClock
 from .drivers import DeviceTypes, UnknownModel
 from .iot import IoTDevice
 from .meross.driver import MerossDoorDriver
+from .revision import Revision
 from .simulated import SimulatedDoorDriver
 
 LOGGER = logging.getLogger("garagebridge")
@@ -118,6 +120,24 @@ async def keep_warm(device: IoTDevice, interval_seconds: float) -> None:
 
 
 async def run(config: BridgeConfig) -> None:
+    # WHICH CODE THIS IS, first line of every run.
+    #
+    # The journal is the only part of a deployed bridge readable without
+    # root - /opt belongs to the service account and sudo on the Pi
+    # wants a password - so this is the one place the answer can live.
+    # Without it, "is the fix deployed?" is answered by staging
+    # timestamps and inference, which is guessing about a thing attached
+    # to a garage door.
+    #
+    # The spacing goes with it because that was the question twice: it
+    # is the floor under every pulse, and a bridge that had lost it
+    # would look completely normal until two presses landed together.
+    LOGGER.info(
+        "garagebridge starting: %s, pulse spacing %.1fs",
+        Revision(Path(__file__).resolve().parents[1] / "REVISION").describe(),
+        DEFAULT_PULSE_SPACING_SECONDS,
+    )
+
     # Said once, at startup, where somebody reading the journal to find
     # out why a setting had no effect will find it.
     for notice in config.notices:
