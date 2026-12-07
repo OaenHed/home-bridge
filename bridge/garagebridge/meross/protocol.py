@@ -13,6 +13,7 @@ widely used, but it is not a contract Meross owes us - see README.
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -73,6 +74,37 @@ class MerossEnvelope:
             },
             "payload": payload,
         }
+
+
+def describe_digest(response: dict) -> str:
+    """Everything the module says about itself, as it said it.
+
+    DIAGNOSTIC, and meant to be removed. It exists because of a press
+    that did nothing: the bridge reduced this response to one boolean -
+    is the door shut - the moment it arrived, so every other thing the
+    module reports about its own state was discarded unread, including
+    whatever it says while it is part way through doing something.
+
+    The one capture we have was taken with the door AT REST, which is
+    exactly the state in which a transition flag would be absent. So the
+    question "does this firmware tell us it is busy" has never been
+    asked, and the only honest way to ask it is to write down what the
+    device actually sends while the door is moving.
+
+    Raw rather than parsed, deliberately. A parser written against a
+    guess turns an unexpected field into an error instead of evidence,
+    and an unexpected field is the entire point of looking.
+    """
+    try:
+        digest = response["payload"]["all"]["digest"]
+    except (KeyError, TypeError):
+        return "no digest"
+    if not isinstance(digest, dict):
+        return f"digest is not an object: {digest!r}"
+    try:
+        return json.dumps(digest, separators=(",", ":"), sort_keys=True)
+    except (TypeError, ValueError):
+        return repr(digest)
 
 
 def read_garage_channel(response: dict, channel: int) -> bool:

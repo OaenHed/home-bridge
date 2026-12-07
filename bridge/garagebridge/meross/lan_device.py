@@ -18,6 +18,7 @@ pause does not reach it sooner; it keeps it down.
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 
@@ -32,6 +33,7 @@ from .protocol import (
     NAMESPACE_SYSTEM_ALL,
     MerossEnvelope,
     MerossProtocolError,
+    describe_digest,
     read_garage_channel,
 )
 
@@ -225,6 +227,9 @@ class MerossLanDoorDevice(DoorDevice):
         is the only read path that has ever been observed to work.
         """
         response = await self._send(NAMESPACE_SYSTEM_ALL, "GET", {})
+        # DIAGNOSTIC - see protocol.describe_digest, and remove it once
+        # the question it was added to answer is answered.
+        self._log.info("digest %s", describe_digest(response))
         try:
             sensor_open = read_garage_channel(response, self._channel)
         except MerossProtocolError as error:
@@ -249,4 +254,11 @@ class MerossLanDoorDevice(DoorDevice):
         # this firmware answers a SET is UNVERIFIED - the only thing we
         # know is that it ignores a GET on this namespace.
         await self._send(NAMESPACE_GARAGE_STATE, "SET", payload)
-        self._log.debug("sent %s", target.value)
+        # INFO, not debug. What went on the wire was the one fact
+        # missing when a press did nothing, and a diagnostic nobody has
+        # switched on is a diagnostic that is not there.
+        self._log.info(
+            "sent %s: %s",
+            NAMESPACE_GARAGE_STATE,
+            json.dumps(payload["state"], separators=(",", ":"), sort_keys=True),
+        )
