@@ -1,0 +1,5 @@
+Arriving home now says so. Stand at the house, press "Use my location" to set the centre of a geofence, and the next time you come back the status line reads "Garage - Welcome home". It offers the press. It never opens a door by itself.
+
+Location is optional, used only while the app is open, and never leaves your phone.
+
+Your bridge can also be reached on more than one home network now: finding it adds the address rather than replacing the one you had.

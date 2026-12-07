@@ -48,12 +48,15 @@ android {
         // supported way through it - see MainActivity and
         // SettingsActivity, both of which were already written that way.
         targetSdk = 36
-        // 2, not 1. Play consumes a version code the moment a bundle
-        // is uploaded and never releases it again - discarding the
-        // draft does not give it back. The number is a sequence, not a
-        // description of the build.
-        versionCode = 3
-        versionName = "0.1.0"
+        // A sequence, not a description of the build. Play consumes a
+        // version code the moment a bundle is uploaded and never
+        // releases it again - discarding the draft does not give it
+        // back - which is why this has already skipped one.
+        versionCode = 4
+        // 0.2.0 rather than 0.1.1: this is the version that asks for a
+        // location permission, which is the kind of change somebody
+        // reading a version number deserves to see in it.
+        versionName = "0.2.0"
 
         buildConfigField(
             "String",

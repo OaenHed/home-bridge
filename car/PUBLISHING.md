@@ -67,6 +67,16 @@ is about services and this is not one:
   contacts is a bridge the user runs on their own hardware, at an address
   they typed in; there is no developer-operated server to collect
   anything.
+- **Location, now that the app asks for it?** Still **no**, and the
+  distinction is the form's own: "collect" means transmitted off the
+  device. A fix here is compared with a coordinate in the app's private
+  storage and then discarded - it is never sent to the bridge, never
+  sent to the developer, and never written to the diagnostic log. The
+  PERMISSION appears on the listing automatically, derived from the
+  manifest, which is correct and is not a Data safety declaration.
+  (The map button hands a coordinate to a map app the user installed
+  and pressed. That is the user sending it, to a destination they
+  chose, and the privacy policy says so in those words.)
 - **Is data encrypted in transit?** The connection to a bridge on the home
   LAN is plain HTTP, and it is worth saying so rather than implying
   otherwise. It does not leave the house unless the owner sets up a port
@@ -76,9 +86,22 @@ is about services and this is not one:
 
 ## Each release
 
+**If the release changes what permissions the app asks for, deal with the
+published documents BEFORE the bundle.** Both of these will otherwise
+contradict the APK, and both are read by people rather than by tooling:
+
+- Push the updated `docs/PRIVACY.md`. The listing points at a URL in this
+  repository, so the policy a user reads is whatever is on the remote,
+  not whatever is in the working tree. 0.2.0 added a location permission
+  while the hosted policy still said the app requested none, which is the
+  mismatch this note exists to stop.
+- Re-read the full description in `store/listing.md`. It carried a bullet
+  saying "No location permission" that stopped being true the same day.
+
 1. Bump `versionCode` in `app/build.gradle.kts` — Play refuses a code it
    has already seen. The flavour offsets look after themselves; bump the
    one in `defaultConfig`.
+
 2. Build the signed bundle, per RELEASE.md:
 
         .\gradlew.bat :app:bundlePhoneRelease

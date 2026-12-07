@@ -36,14 +36,21 @@ could earn a one-star review from somebody who read it correctly.
     - A home-screen widget, and a tile on an Android Automotive head
       unit.
     - Several doors, each with its own name, icon and slot.
+    - Notices that you have arrived home, while the app is open, and
+      says so on its own status line. It offers the press; it never
+      opens a door by itself.
 
     What it does not do:
 
     - No account, no cloud service, no advertising, no analytics. The
       developer receives nothing: the only thing this app ever contacts
       is your own bridge, at an address you enter.
-    - No location permission. The geofence fields in Settings are not
-      wired to anything in this version, and are marked as such.
+    - No tracking. Location is optional, is used only while the app is
+      open and in front of you, and never leaves your phone: your
+      position is compared with a point you chose and then discarded.
+      Nothing is sent anywhere and nothing is written to the app's log.
+    - Nothing opens a door because of where you are. Arriving puts a
+      line on the screen and waits for you.
 
     Setting up takes two things: the address of your bridge, which the
     app can find on your network by itself, and a one-time enrolment
@@ -59,6 +66,15 @@ could earn a one-star review from somebody who read it correctly.
 - **Tags:** home automation, remote control
 - **Contact email:** bradleyallan@gmail.com
 - **Privacy policy:** the URL of `docs/PRIVACY.md`
+
+## Release notes (500 characters)
+
+In `store/release-notes-v4.txt`, paste-ready and with no leading
+whitespace - text indented inside a markdown block arrives in the
+Console's box still indented. 456 characters.
+
+The limit bites: an earlier set ran to 570 and the Console refuses to
+move on, without saying which field is wrong.
 
 ## Graphics
 
