@@ -26,6 +26,7 @@ from pathlib import Path
 import httpx
 
 from ..config import BridgeConfig, MerossConfig
+from .protocol import NAMESPACE_GARAGE_CONFIG
 
 
 def _envelope(key: str, namespace: str, method: str, payload: dict, sender: str) -> dict:
@@ -104,6 +105,32 @@ async def run(
     return worst
 
 
+async def _door_config(url: str, key: str, sender: str) -> None:
+    """Ask the module how long it thinks a door takes.
+
+    A GET. Nothing is commanded and nothing moves - which is the whole
+    reason it can be run from a desk.
+
+    WHY IT IS WORTH ASKING. A press that sent `open: 0` four seconds
+    after the previous `open: 0` produced no movement at all; the
+    identical command twenty-eight seconds later worked. The suspicion
+    is that the module treats a state it is already acting on as nothing
+    worth repeating, for as long as it believes the door is in transit.
+    If that duration is reported here, the window stops being a guess.
+
+    Printed raw rather than parsed. Nobody knows what this firmware
+    answers with - the code's own note says a SET on the sibling
+    namespace is unverified - and a parser written against a guess would
+    turn an unexpected answer into an error message instead of evidence.
+    """
+    print()
+    print("= what the module thinks the door's timing is =")
+    print("  (a read - nothing is commanded and nothing moves)")
+    message = _envelope(key, NAMESPACE_GARAGE_CONFIG, "GET", {}, sender)
+    if not await _try("GarageDoor.Config", url, message):
+        print("  no answer. Not every firmware offers this namespace.")
+
+
 async def probe_one(meross: MerossConfig) -> int:
     host = meross.host
     key = meross.device_key
@@ -143,6 +170,7 @@ async def probe_one(meross: MerossConfig) -> int:
         if await _try(label, url, message):
             print("\n  ^ that one worked. The System.All answer above tells us the")
             print("    firmware version and the channel layout.")
+            await _door_config(url, key, sender)
             return 0
 
     print()

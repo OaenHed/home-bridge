@@ -20,6 +20,28 @@ from dataclasses import dataclass, field
 NAMESPACE_SYSTEM_ALL = "Appliance.System.All"
 NAMESPACE_GARAGE_STATE = "Appliance.GarageDoor.State"
 
+# What the module believes about the door's timing, as opposed to where
+# the door is. A GET, which moves nothing.
+#
+# It is here because of a press that did nothing: a second close sent
+# four seconds after the first produced no movement, and the same
+# command twenty-eight seconds later worked. If this namespace reports a
+# transit duration, that number is the window inside which the module
+# considers a repeat of a state it is already acting on to be nothing
+# worth doing - and the bridge has to stop sending one.
+NAMESPACE_GARAGE_CONFIG = "Appliance.GarageDoor.Config"
+
+# What the module believes about the door's timing, as opposed to where
+# the door is. A GET, which moves nothing.
+#
+# It is here because of a press that did nothing: a second close sent
+# four seconds after the first produced no movement, and the same
+# command twenty-eight seconds later worked. If this namespace reports a
+# transit duration, that number is the window inside which the module
+# considers a repeat of a state it is already acting on to be nothing
+# worth doing - and the bridge has to stop sending one.
+NAMESPACE_GARAGE_CONFIG = "Appliance.GarageDoor.Config"
+
 
 class MerossProtocolError(Exception):
     """The device answered, but not with something we understand."""
