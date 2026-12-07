@@ -106,6 +106,27 @@ abstract class DeviceConfig(
         get() = name
 
     /**
+     * How the bridge refers to this device, for somebody who has to
+     * match it against something outside this app.
+     *
+     * The id first, because that is the name in the journal
+     * (`garagebridge.door.garage`), in the API path and on the admin
+     * page - the one thing about a device that never changes and is
+     * never translated. The bridge's own NAME follows it when the owner
+     * has renamed the device locally, which is the case this exists
+     * for: three doors called Garage Left, Middle and Right on the
+     * client are unmatchable to garage, test and right on the Pi, and
+     * renaming them was something the app invited.
+     *
+     * The device answers this itself rather than the screen assembling
+     * it, because the screen would have to reach in for the id, the
+     * local name and the bridge's name to do it - three facts about one
+     * device, held together nowhere.
+     */
+    val bridgeLabel: String
+        get() = if (name == known.name) id else "$id  ·  ${known.name}"
+
+    /**
      * The heading this device sits under, in the BRIDGE's words.
      *
      * Not derived from the kind here: the bridge already answers this

@@ -50,9 +50,17 @@ interface Setting {
      * it must not do is stay operable: a control that accepts a value
      * nothing reads is exactly the kind of quiet lie this screen is
      * meant not to tell.
+     *
+     * NO DEFAULT VALUE, and that is not a style choice. A @Composable
+     * with a default argument on an INTERFACE generates a synthetic
+     * stub belonging to no file, and the Compose compiler's target
+     * inferencer walks declarations by file - it dies with "An
+     * operation is not implemented: Unknown file" and names nothing at
+     * all. Every call site saying `true` is cheap beside a build
+     * failure that points nowhere.
      */
     @Composable
-    fun Editor(enabled: Boolean = true)
+    fun Editor(enabled: Boolean)
 }
 
 /**

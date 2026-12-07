@@ -335,11 +335,20 @@ private fun DeviceRow(
             modifier = Modifier.size(28.dp)
         )
         Spacer(Modifier.width(12.dp))
-        Text(
-            text = device.name,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = device.name,
+                style = MaterialTheme.typography.titleMedium
+            )
+            // What the bridge calls it. Data, not explanation - the one
+            // line that makes a journal entry, an admin page row and a
+            // tile on this screen refer to the same door.
+            Text(
+                text = device.bridgeLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = colorResource(R.color.polestar_subtitle)
+            )
+        }
         // On the row itself, not inside the panel. Ordering is the one
         // thing somebody does to several devices at once, and having to
         // open each one to move it made a list of three doors into six
@@ -369,7 +378,7 @@ private fun DeviceRow(
 
     device.settings().forEach { setting ->
         Spacer(Modifier.height(12.dp))
-        setting.Editor()
+        setting.Editor(enabled = true)
     }
     Spacer(Modifier.height(8.dp))
     }
@@ -920,7 +929,7 @@ private fun Group(
         // to either - you cannot enrol over the WAN one.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.weight(1f)) {
-                setting.Editor()
+                setting.Editor(enabled = true)
             }
             beside(setting)
         }
