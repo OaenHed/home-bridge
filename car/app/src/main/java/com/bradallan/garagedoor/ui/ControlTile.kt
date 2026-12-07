@@ -90,6 +90,12 @@ fun ControlTile(
     title: String,
     controls: List<Control>,
     surface: HomeSurface,
+    /**
+     * How long an arrival stands before the grid returns. The owner's,
+     * from SectionConfig - see the note there for why this is not a
+     * dimension and therefore not the surface's.
+     */
+    offerMillis: Long,
     onSettings: () -> Unit,
     onPress: (Control) -> Unit,
     modifier: Modifier = Modifier
@@ -121,7 +127,7 @@ fun ControlTile(
     LaunchedEffect(offerKey) {
         standing = offerKey.isNotEmpty()
         if (standing) {
-            delay(surface.offerMillis())
+            delay(offerMillis)
             standing = false
         }
     }
@@ -162,7 +168,7 @@ fun ControlTile(
             speaking = speaking,
             surface = surface,
             holdMillis = if (offering.isNotEmpty()) {
-                surface.offerMillis()
+                offerMillis
             } else {
                 surface.remarkMillis()
             }

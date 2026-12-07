@@ -126,6 +126,37 @@ class SectionConfig(
     val showsDiagnostics: Boolean
         get() = traceSetting.value
 
+    private val offerSetting = TextSetting(
+        key = key("offerSeconds"),
+        label = R.string.setting_offer_seconds,
+        store = store,
+        fallback = DEFAULT_OFFER_SECONDS.toString()
+    )
+
+    /**
+     * How long an arrival stands on the screen before the grid returns.
+     *
+     * The owner's, because the right answer is a fact about THEIR drive:
+     * where the fence sits on the approach, how long the turn-in takes,
+     * how long they sit in the car before getting out. 45 seconds is the
+     * measured default for one house and nothing more than that.
+     *
+     * Bounded at both ends, for reasons that are not symmetrical. Too
+     * short and it is a notification rather than an offer - four seconds
+     * was the first attempt and the owner missed it while looking
+     * straight at the screen. Too long and it becomes furniture: the
+     * grid is hidden while an offer stands, so an offer nobody wanted
+     * takes the other devices with it.
+     *
+     * Out of range reads as the default rather than as zero, the same
+     * rule the geofence radius follows: a setting somebody half-typed
+     * must not disable the feature silently.
+     */
+    val offerMillis: Long
+        get() = (offerSetting.value.trim().toIntOrNull()
+            ?.takeIf { it in MINIMUM_OFFER_SECONDS..MAXIMUM_OFFER_SECONDS }
+            ?: DEFAULT_OFFER_SECONDS) * MILLIS_PER_SECOND
+
     override fun settings(): List<Setting> {
         // The public address sits directly beneath the LAN one, and is
         // read-only: it is the bridge's to report, not a person's to
@@ -136,11 +167,23 @@ class SectionConfig(
             titleSetting,
             addresses.lanSetting,
             addresses.publicSetting,
+            offerSetting,
             traceSetting
         )
     }
 
     private companion object {
+        /** Measured for one house: the turn onto the street to the door. */
+        const val DEFAULT_OFFER_SECONDS = 45
+
+        /** Below this it is a notification nobody acts on. */
+        const val MINIMUM_OFFER_SECONDS = 10
+
+        /** Above this it is furniture, and it hides the other devices. */
+        const val MAXIMUM_OFFER_SECONDS = 300
+
+        const val MILLIS_PER_SECOND = 1_000L
+
         const val ID = "section"
     }
 }
