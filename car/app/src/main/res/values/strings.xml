@@ -64,17 +64,19 @@
     <string name="setting_geofence_forget">Forget</string>
     <string name="setting_geofence_map">Show on a map</string>
     <string name="setting_geofence_distance">Radius (metres)</string>
+    <string name="setting_geofence_highlight">Highlight icon for (seconds)</string>
     <string name="setting_geofence_override">Allow override when out of range</string>
     <string name="setting_geofence_challenge">You are not within normal range. Continue?</string>
     <!-- The status line on arriving home: "Garage  -  Welcome home". -->
     <string name="arrived_home">Welcome home</string>
+    <!-- The globe in a tile corner. Nobody reads it; a screen reader does. -->
+    <string name="geofence_watching">Greets you on arrival</string>
     <string name="device_expand">Show settings</string>
     <string name="device_collapse">Hide settings</string>
     <string name="setting_move_up">Move up</string>
     <string name="setting_move_down">Move down</string>
     <string name="settings_not_configured">Enter the bridge address to begin.</string>
     <string name="done">Done</string>
-    <string name="setting_offer_seconds">Offer stands for (seconds)</string>
     <string name="setting_trace">Show diagnostics</string>
     <string name="trace_title">Diagnostics</string>
     <string name="trace_empty">Nothing recorded yet.</string>

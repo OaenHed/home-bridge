@@ -109,10 +109,17 @@ class HomeConfig(context: Context) {
      * that meets a camera it has never heard of. It is not an error and
      * it is not a crash; the bridge is allowed to be newer than this.
      */
+    /**
+     * Which device watches for arriving home. One object, shared by
+     * every geofence, because at most one of them may be on and the
+     * switches have to agree about which.
+     */
+    private val watched = WatchedDevice(store)
+
     private val kinds = DeviceKinds(
         listOf(
-            GarageDoorKind(store, BridgeOpeners(client, trace)),
-            DoorLockKind(store)
+            GarageDoorKind(store, BridgeOpeners(client, trace), watched),
+            DoorLockKind(store, watched)
         )
     )
 
@@ -177,6 +184,30 @@ class HomeConfig(context: Context) {
             Homeward(control, fence, device.arrival(welcome), trace)
         }
         return Homecoming(app, watching, presence, trace)
+    }
+
+    /**
+     * How long this control holds the screen when it arrives.
+     *
+     * Asked per control rather than carried on one, so the answer is
+     * read fresh from the device's settings: changing it takes effect
+     * without rebuilding a Control, and a Control is built once and
+     * must not be rebuilt behind a press that is still running.
+     */
+    fun highlightMillis(control: Control): Long {
+        return devices.firstOrNull { it.id == control.id }?.geofence?.highlightMillis
+            ?: (DEFAULT_HIGHLIGHT_SECONDS * 1_000L)
+    }
+
+    /**
+     * Whether this control is the one watching for an arrival.
+     *
+     * At most one ever is - see WatchedDevice - and the grid marks it
+     * with a globe, because a device that greets you and a device that
+     * does not otherwise look exactly alike.
+     */
+    fun watchesArrivals(control: Control): Boolean {
+        return devices.firstOrNull { it.id == control.id }?.geofence?.isEnabled == true
     }
 
     /** In the order the grid will show them. */

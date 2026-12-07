@@ -97,7 +97,7 @@ class IconSetting(
 
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
-    override fun Editor() {
+    override fun Editor(enabled: Boolean) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = stringResource(label),

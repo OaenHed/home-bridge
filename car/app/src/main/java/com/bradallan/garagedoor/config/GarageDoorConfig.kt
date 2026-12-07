@@ -36,6 +36,7 @@ class GarageDoorConfig(
     known: KnownDevice,
     store: Preferences,
     icons: List<IconChoice>,
+    watched: WatchedDevice,
     defaultIcon: String,
     defaultPosition: Int,
     /**
@@ -47,7 +48,7 @@ class GarageDoorConfig(
      * controller IS the device, so two doors are two of these.
      */
     private val opener: OpenerController
-) : DeviceConfig(known, store, icons, defaultIcon, defaultPosition) {
+) : DeviceConfig(known, store, icons, watched, defaultIcon, defaultPosition) {
 
     /**
      * Whether a freshly started app draws the door shut without asking.

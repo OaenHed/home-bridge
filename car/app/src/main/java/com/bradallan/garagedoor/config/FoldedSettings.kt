@@ -48,11 +48,25 @@ class FoldedSettings(
     key: String,
     @StringRes label: Int,
     store: Preferences,
-    private val members: List<Setting>
+    private val members: List<Setting>,
+    /**
+     * The switch that turns everything under this line on and off, or
+     * null for a panel that is merely folded.
+     *
+     * Drawn first and always operable - a switch that disabled itself
+     * could not be switched back - with everything below it drawn
+     * disabled while it is down. Without one, a geofence was live
+     * merely because a coordinate had been captured: every panel looked
+     * identical whether or not it did anything, and the rule that
+     * decided was nowhere on the screen.
+     */
+    private val gate: Setting? = null,
+    /** Whether the gate is currently up. Read from the gate's owner. */
+    private val isOpen: () -> Boolean = { true }
 ) : SettingBase(key, label, store) {
 
     @Composable
-    override fun Editor() {
+    override fun Editor(enabled: Boolean) {
         var open by remember { mutableStateOf(false) }
 
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -84,9 +98,14 @@ class FoldedSettings(
                 )
             }
             if (open) {
+                if (gate != null) {
+                    Spacer(Modifier.height(12.dp))
+                    gate.Editor(enabled)
+                }
+                val live = enabled && isOpen()
                 members.forEach { setting ->
                     Spacer(Modifier.height(12.dp))
-                    setting.Editor()
+                    setting.Editor(live)
                 }
                 Spacer(Modifier.height(4.dp))
             }

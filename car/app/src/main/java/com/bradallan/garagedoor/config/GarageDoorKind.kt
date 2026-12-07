@@ -27,7 +27,8 @@ interface Openers {
  */
 class GarageDoorKind(
     private val store: Preferences,
-    private val openers: Openers
+    private val openers: Openers,
+    private val watched: WatchedDevice
 ) : DeviceKind {
 
     override val kind: String = "door"
@@ -88,6 +89,7 @@ class GarageDoorKind(
             known = known,
             store = store,
             icons = icons,
+            watched = watched,
             defaultIcon = defaultIcon(known).key,
             defaultPosition = defaultPosition,
             opener = openers.forDevice(known)

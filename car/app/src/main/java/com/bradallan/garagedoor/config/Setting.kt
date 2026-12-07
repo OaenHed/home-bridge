@@ -40,8 +40,19 @@ interface Setting {
     @get:StringRes
     val label: Int
 
+    /**
+     * Draw it.
+     *
+     * [enabled] is false when the thing this setting belongs to is
+     * switched off - a geofence whose own switch is down. The setting
+     * decides what that LOOKS like, because it is the only thing that
+     * knows whether it is a field, a switch or a row of pictures. What
+     * it must not do is stay operable: a control that accepts a value
+     * nothing reads is exactly the kind of quiet lie this screen is
+     * meant not to tell.
+     */
     @Composable
-    fun Editor()
+    fun Editor(enabled: Boolean = true)
 }
 
 /**
@@ -117,7 +128,7 @@ class TextSetting(
     }
 
     @Composable
-    override fun Editor() {
+    override fun Editor(enabled: Boolean) {
         if (readOnly) {
             // Read straight through, with no remembered copy. There is
             // nothing to type, so the only way this changes is somebody
@@ -209,7 +220,7 @@ class ToggleSetting(
     }
 
     @Composable
-    override fun Editor() {
+    override fun Editor(enabled: Boolean) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -218,6 +229,7 @@ class ToggleSetting(
             Text(stringResource(label))
             Switch(
                 checked = value,
+                enabled = enabled,
                 onCheckedChange = { set(it) }
             )
         }

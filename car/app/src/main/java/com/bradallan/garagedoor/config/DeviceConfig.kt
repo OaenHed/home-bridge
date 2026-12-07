@@ -37,6 +37,8 @@ abstract class DeviceConfig(
     private val known: KnownDevice,
     store: Preferences,
     icons: List<IconChoice>,
+    /** Which device the house watches for. At most one; see WatchedDevice. */
+    watched: WatchedDevice,
     /**
      * Which icon this one starts with, read off its name by its kind -
      * see DeviceKind.defaultIcon. A default and not a decision: the
@@ -89,7 +91,7 @@ abstract class DeviceConfig(
 
     private val defaultSlot = defaultPosition
 
-    override val geofence: Geofence = Geofence(known.id, store)
+    override val geofence: Geofence = Geofence(known.id, store, watched)
 
     override val name: String
         get() = nameSetting.value

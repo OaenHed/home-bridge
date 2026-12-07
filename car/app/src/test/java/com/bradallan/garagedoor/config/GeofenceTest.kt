@@ -21,7 +21,21 @@ class GeofenceTest {
 
     private val home = Place(43.9000, -79.0000)
 
-    private fun fence(store: Preferences = Remembering()) = Geofence("garage", store)
+    /**
+     * Switched ON unless a test says otherwise, so the tests that are
+     * about geometry stay about geometry. The switch has tests of its
+     * own below.
+     */
+    private fun fence(store: Preferences = Remembering(), on: Boolean = true): Geofence {
+        // Seeded BEFORE the WatchedDevice is built: it reads the store
+        // once and holds the answer in observable state, which is what
+        // makes every switch on the screen agree about which device is
+        // on. The same rule every Setting here follows.
+        if (on) {
+            store.putText("home.watching", "garage")
+        }
+        return Geofence("garage", store, WatchedDevice(store))
+    }
 
     private fun storeWith(vararg pairs: Pair<String, String>): Remembering {
         val store = Remembering()
@@ -113,8 +127,38 @@ class GeofenceTest {
     fun `two devices keep their fences apart`() {
         val store = storeWith("garage.geofence.centre" to home.stored())
 
-        assertTrue(Geofence("garage", store).isSet)
-        assertFalse("a lock is not a door", Geofence("frontdoor", store).isSet)
+        val watched = WatchedDevice(store)
+        assertTrue(Geofence("garage", store, watched).isSet)
+        assertFalse(
+            "a lock is not a door",
+            Geofence("frontdoor", store, watched).isSet
+        )
+    }
+
+    @Test
+    fun `a fence with its switch down is not watched`() {
+        // The whole point of the switch: a captured centre used to be
+        // the only thing that decided, which was a rule nothing on the
+        // screen showed.
+        val store = Remembering()
+        store.putText("garage.geofence.centre", home.stored())
+        val geofence = fence(store, on = false)
+
+        assertTrue("the centre is still kept", geofence.isSet)
+        assertFalse(geofence.isEnabled)
+        assertNull("set up, switched off, not watched", geofence.watcher())
+    }
+
+    @Test
+    fun `only one device can be watching`() {
+        val store = Remembering()
+        store.putText("garage.geofence.centre", home.stored())
+        store.putText("frontdoor.geofence.centre", home.stored())
+        store.putText("home.watching", "frontdoor")
+        val watched = WatchedDevice(store)
+
+        assertFalse(Geofence("garage", store, watched).isEnabled)
+        assertTrue(Geofence("frontdoor", store, watched).isEnabled)
     }
 
     @Test

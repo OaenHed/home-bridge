@@ -92,13 +92,13 @@ class PlaceSetting(
     }
 
     @Composable
-    override fun Editor() {
+    override fun Editor(enabled: Boolean) {
         val context = LocalContext.current
         // Offered only where the build declares the permission - the
         // same rule the survey follows, and the same reason: a release
         // build that asks for nothing cannot draw a button whose whole
         // job is to ask.
-        val canAsk = remember { Declared(context).location }
+        val canAsk = enabled && remember { Declared(context).location }
         var taking by remember { mutableStateOf(false) }
         var trouble by remember { mutableStateOf<String?>(null) }
 

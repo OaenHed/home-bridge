@@ -17,7 +17,10 @@ import com.bradallan.garagedoor.R
  * silence. It has no controller: the bridge has no lock family yet, and
  * the day it grows one this is where the real thing is wired in.
  */
-class DoorLockKind(private val store: Preferences) : DeviceKind {
+class DoorLockKind(
+    private val store: Preferences,
+    private val watched: WatchedDevice
+) : DeviceKind {
 
     override val kind: String = "lock"
 
@@ -27,7 +30,9 @@ class DoorLockKind(private val store: Preferences) : DeviceKind {
     )
 
     override fun configure(known: KnownDevice, defaultPosition: Int): DeviceConfig {
-        return DoorLockConfig(known, store, icons, defaultIcon(known).key, defaultPosition)
+        return DoorLockConfig(
+            known, store, icons, watched, defaultIcon(known).key, defaultPosition
+        )
     }
 }
 
@@ -44,9 +49,10 @@ class DoorLockConfig(
     known: KnownDevice,
     store: Preferences,
     icons: List<IconChoice>,
+    watched: WatchedDevice,
     defaultIcon: String,
     defaultPosition: Int
-) : DeviceConfig(known, store, icons, defaultIcon, defaultPosition) {
+) : DeviceConfig(known, store, icons, watched, defaultIcon, defaultPosition) {
 
     private val locked = ToggleSetting(
         key("locked"),

@@ -21,6 +21,33 @@ const val DEFAULT_METRES = 75
 const val MINIMUM_METRES = 50
 
 /**
+ * How long an arriving device holds the screen, by default.
+ *
+ * Measured against one house and one drive: the fence is crossed at the
+ * turn onto the street, which is well under a minute from standing at
+ * the door. Every part of that is somebody's own - where the fence
+ * sits, how long the turn-in takes, how long they sit in the car - so
+ * it is a default and not a decision.
+ */
+const val DEFAULT_HIGHLIGHT_SECONDS = 45
+
+/**
+ * Below this it is a notification rather than an offer.
+ *
+ * Four seconds was the first attempt at this and the owner missed it
+ * while looking straight at the screen it appeared on.
+ */
+const val MINIMUM_HIGHLIGHT_SECONDS = 10
+
+/**
+ * Above this it is furniture, and worse: an arriving device takes the
+ * whole grid, so an offer nobody wanted hides the other eight.
+ */
+const val MAXIMUM_HIGHLIGHT_SECONDS = 300
+
+private const val MILLIS_PER_SECOND = 1_000L
+
+/**
  * Where a device is, and how close you have to be for it to matter.
  *
  * This is the stored half - a centre, a radius, and what being outside
@@ -54,8 +81,12 @@ const val MINIMUM_METRES = 50
  * phone.
  */
 class Geofence(
+    /** Which device the whole house is watching, if any. At most one. */
+    private val watched: WatchedDevice,
+    private val id: String,
     private val centreSetting: PlaceSetting,
     private val distanceSetting: TextSetting,
+    private val highlightSetting: TextSetting,
     private val overrideSetting: ToggleSetting
 ) {
 
@@ -73,6 +104,26 @@ class Geofence(
             ?: DEFAULT_METRES
 
     /**
+     * How long this device holds the screen when it notices arriving.
+     *
+     * Per device, and in the geofence panel rather than in the general
+     * settings, for two reasons that point the same way. It is only
+     * meaningful if this device has a fence at all, so beside the fence
+     * is where somebody looking for it will look - and a setting under
+     * General would need a sentence explaining what highlighting has to
+     * do with anything, which is the kind of permanent explanatory text
+     * this screen does not carry.
+     *
+     * Out of range reads as the default rather than as zero, the same
+     * rule the radius follows: a half-typed number must not switch a
+     * feature off in silence.
+     */
+    val highlightMillis: Long
+        get() = (highlightSetting.value.trim().toIntOrNull()
+            ?.takeIf { it in MINIMUM_HIGHLIGHT_SECONDS..MAXIMUM_HIGHLIGHT_SECONDS }
+            ?: DEFAULT_HIGHLIGHT_SECONDS) * MILLIS_PER_SECOND
+
+    /**
      * Whether the owner may proceed anyway, having been asked.
      *
      * Defaults to true. A fence that cannot be overridden turns a bad GPS
@@ -81,6 +132,21 @@ class Geofence(
      */
     val canOverride: Boolean
         get() = overrideSetting.value
+
+    /**
+     * Whether this device is the one watching for an arrival.
+     *
+     * Off until somebody says so, exclusive across devices, and
+     * VISIBLE - which is the point. A fence used to be live merely
+     * because a coordinate had been captured, so a panel looked
+     * identical whether or not it did anything.
+     *
+     * Every device keeps its own centre, radius and highlight whether
+     * or not it is the chosen one, so switching from the garage to the
+     * lock and back loses nothing.
+     */
+    val isEnabled: Boolean
+        get() = watched.watches(id)
 
     /** True once there is somewhere to measure from. */
     val isSet: Boolean
@@ -96,11 +162,14 @@ class Geofence(
      * about the old one.
      */
     fun watcher(): Fence? {
+        if (!isEnabled) {
+            return null
+        }
         return centre?.let { Fence(it, radiusMetres) }
     }
 
     fun settings(): List<Setting> {
-        return listOf(centreSetting, distanceSetting, overrideSetting)
+        return listOf(centreSetting, distanceSetting, highlightSetting, overrideSetting)
     }
 
     /**
@@ -116,7 +185,9 @@ class Geofence(
             key = centreSetting.key + ".panel",
             label = R.string.setting_geofence_group,
             store = store,
-            members = settings()
+            members = settings(),
+            gate = watched.switchFor(id),
+            isOpen = { isEnabled }
         )
     }
 
@@ -125,7 +196,9 @@ class Geofence(
      * halves under the same field names without anyone having to remember
      * to call something.
      */
-    constructor(id: String, store: Preferences) : this(
+    constructor(id: String, store: Preferences, watched: WatchedDevice) : this(
+        watched,
+        id,
         PlaceSetting(
             key = "$id.geofence.centre",
             label = R.string.setting_geofence_centre,
@@ -136,6 +209,12 @@ class Geofence(
             label = R.string.setting_geofence_distance,
             store = store,
             fallback = DEFAULT_METRES.toString()
+        ),
+        TextSetting(
+            key = "$id.geofence.highlight",
+            label = R.string.setting_geofence_highlight,
+            store = store,
+            fallback = DEFAULT_HIGHLIGHT_SECONDS.toString()
         ),
         ToggleSetting(
             key = "$id.geofence.override",
