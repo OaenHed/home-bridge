@@ -41,14 +41,6 @@ from .protocol import (
 # First failure pauses briefly; a device that is properly out stops being
 # contacted every few seconds within a minute or so.
 BACKOFF_BASE = 5.0
-
-# How long the module is assumed to still be acting on what it was last
-# told, during which repeating it does nothing.
-#
-# The door's own travel time, handed in per device, because that is the
-# thing being timed. This default is only for a device built without
-# one; the driver passes the configured figure.
-DEFAULT_TRANSIT_SECONDS = 20.0
 BACKOFF_CEILING = 300.0
 
 # Said whenever nothing answers. One spelling, in one place, because it
@@ -64,7 +56,6 @@ class MerossLanDoorDevice(DoorDevice):
         device_uuid: str,
         channel: int = 1,
         timeout_seconds: float = 4.0,
-        transit_seconds: float = DEFAULT_TRANSIT_SECONDS,
         client: httpx.AsyncClient | None = None,
         logger: logging.Logger | None = None,
         monotonic=time.monotonic,
@@ -74,10 +65,6 @@ class MerossLanDoorDevice(DoorDevice):
         self._uuid = device_uuid
         self._channel = channel
         self._timeout = timeout_seconds
-        self._transit_seconds = transit_seconds
-        # What we last told the module, and when. See request().
-        self._last_sent: DoorPosition | None = None
-        self._last_sent_at = 0.0
         self._client = client
         self._owns_client = client is None
         self._log = logger or logging.getLogger(__name__)
@@ -252,61 +239,13 @@ class MerossLanDoorDevice(DoorDevice):
         return SensorReading(fully_closed=not sensor_open)
 
     async def request(self, target: DoorPosition) -> None:
-        """Make the relay click. See DoorDevice.request for why this is
-        not a pulse, and why that matters more than it reads.
-
-        **We cannot pulse this device.** There is no "press the button"
-        on an MSG100 - there is only "put the door in this state", and
-        the relay fires when that CHANGES what the module is acting on.
-        So the value here is not a request about the door at all. It is
-        whatever makes the contact close; which way the door then goes
-        was always the opener's decision, never ours.
-
-        WHY THIS IS NOT JUST THE SENSOR ANY MORE. The caller picks the
-        target by contradicting the reed switch, which is right while
-        the module is settled and wrong while it is not. A door was
-        opened, stopped, and asked to close four seconds later: the stop
-        and the close are both "closed" as far as this API goes, so the
-        same command went out twice and the second did nothing at all.
-        The identical command twenty-eight seconds later worked. The
-        bridge recorded a successful press over a door standing still.
-
-        So a repeat inside the window the module is still acting in goes
-        out as the OPPOSITE value. It changes what the module last
-        heard, which is the only thing that makes the contact close, and
-        the opener does exactly what a button press does.
-
-        The window is the door's own travel time, because that is what
-        the module is timing when it ignores us. Outside it the sensor
-        rule stands, and it has to: once the module has settled back on
-        what the reed switch says, "the opposite of what I last sent"
-        can be precisely what it already believes, which fires nothing.
-        """
+        """State an intent. See DoorDevice.request for why this is not a pulse."""
         if target not in (DoorPosition.OPEN, DoorPosition.CLOSED):
             raise ValueError(f"cannot command door to {target}")
-
-        now = self._monotonic()
-        sending = target
-        if (
-            self._last_sent is target
-            and now - self._last_sent_at < self._transit_seconds
-        ):
-            sending = (
-                DoorPosition.CLOSED
-                if target is DoorPosition.OPEN
-                else DoorPosition.OPEN
-            )
-            self._log.info(
-                "repeat of %s inside %.0fs - sending %s so the relay fires",
-                target.value,
-                self._transit_seconds,
-                sending.value,
-            )
-
         payload = {
             "state": {
                 "channel": self._channel,
-                "open": 1 if sending is DoorPosition.OPEN else 0,
+                "open": 1 if target is DoorPosition.OPEN else 0,
                 "uuid": self._uuid,
             }
         }
@@ -315,11 +254,6 @@ class MerossLanDoorDevice(DoorDevice):
         # this firmware answers a SET is UNVERIFIED - the only thing we
         # know is that it ignores a GET on this namespace.
         await self._send(NAMESPACE_GARAGE_STATE, "SET", payload)
-        # Recorded only once the send succeeded. A command that never
-        # reached the module cannot be the one it is acting on, and
-        # treating it as such would invert the next press for nothing.
-        self._last_sent = sending
-        self._last_sent_at = now
         # INFO, not debug. What went on the wire was the one fact
         # missing when a press did nothing, and a diagnostic nobody has
         # switched on is a diagnostic that is not there.
