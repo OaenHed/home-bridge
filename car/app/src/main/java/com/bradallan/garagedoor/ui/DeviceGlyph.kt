@@ -88,7 +88,7 @@ fun DeviceGlyph(
  * one greets you, small enough that the glyph underneath is still what
  * the slot is about.
  */
-private const val BADGE_FRACTION = 0.28f
+private const val BADGE_FRACTION = 0.31f
 
 /**
  * How far it sits outside the glyph's corner, up and to the right.
