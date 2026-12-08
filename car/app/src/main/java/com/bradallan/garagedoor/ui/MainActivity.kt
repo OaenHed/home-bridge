@@ -210,7 +210,6 @@ private fun HomeScreen(config: HomeConfig, onSettings: () -> Unit) {
                     controls = controls,
                     surface = surface,
                     highlightMillis = config::highlightMillis,
-                    watching = config::watchesArrivals,
                     onSettings = onSettings,
                     onPress = { control -> scope.launch { control.press() } },
                     modifier = Modifier.fillMaxWidth()

@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,15 +62,6 @@ private const val SLOTS_PER_ROW = 3
  */
 private const val OFFER_GLYPH_FRACTION = 0.62f
 
-/**
- * How big the globe in a slot's corner is, against the slot.
- *
- * Asterisk-sized on purpose. It is a mark ON a device rather than a
- * thing to look at: big enough to find when you are looking for which
- * one greets you, small enough that the glyph underneath is still what
- * the slot is about.
- */
-private const val WATCH_MARK_FRACTION = 0.26f
 
 /** Interrupt: hard on, hard off. Not decoration. */
 private const val BLINK_MILLIS = 250L
@@ -111,14 +101,6 @@ fun ControlTile(
      * press that is still running.
      */
     highlightMillis: (Control) -> Long,
-    /**
-     * Whether this control is the one watching for an arrival.
-     *
-     * At most one ever is, and the grid marks it: before the mark
-     * existed, a device that greets you and a device that does not
-     * looked exactly alike.
-     */
-    watching: (Control) -> Boolean,
     onSettings: () -> Unit,
     onPress: (Control) -> Unit,
     modifier: Modifier = Modifier
@@ -173,7 +155,7 @@ fun ControlTile(
         if (offering != null) {
             OfferedControl(controls[offering], looks[offering].value, surface, onPress)
         } else {
-            ControlGrid(controls, surface, watching, onPress)
+            ControlGrid(controls, surface, onPress)
         }
         Spacer(Modifier.height(surface.gap))
         ControlStatusLine(
@@ -228,13 +210,13 @@ private fun OfferedControl(
             .clickable(enabled = look.pressable) { onPress(control) },
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            painter = painterResource(control.glyph),
-            contentDescription = control.name,
-            tint = colorResource(look.colour),
-            modifier = Modifier
-                .size(side * OFFER_GLYPH_FRACTION)
-                .alpha(alphaFor(look.motion))
+        DeviceGlyph(
+            glyph = control.glyph,
+            badge = control.badge,
+            tint = look.colour,
+            size = side * OFFER_GLYPH_FRACTION,
+            name = control.name,
+            alpha = alphaFor(look.motion)
         )
     }
 }
@@ -282,7 +264,6 @@ private fun TileHeading(title: String, surface: HomeSurface, onSettings: () -> U
 private fun ControlGrid(
     controls: List<Control>,
     surface: HomeSurface,
-    watching: (Control) -> Boolean,
     onPress: (Control) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(surface.gap)) {
@@ -296,7 +277,7 @@ private fun ControlGrid(
                     if (control == null) {
                         VacantSlot(surface)
                     } else {
-                        ControlSlot(control, surface, watching(control), onPress)
+                        ControlSlot(control, surface, onPress)
                     }
                 }
             }
@@ -308,7 +289,6 @@ private fun ControlGrid(
 private fun ControlSlot(
     control: Control,
     surface: HomeSurface,
-    watching: Boolean,
     onPress: (Control) -> Unit
 ) {
     val look by control.appearance.collectAsStateWithLifecycle()
@@ -338,28 +318,14 @@ private fun ControlSlot(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            painter = painterResource(control.glyph),
-            contentDescription = control.name,
-            tint = colorResource(look.colour),
-            modifier = Modifier
-                .size(surface.glyph)
-                .alpha(alphaFor(look.motion))
+        DeviceGlyph(
+            glyph = control.glyph,
+            badge = control.badge,
+            tint = look.colour,
+            size = surface.glyph,
+            name = control.name,
+            alpha = alphaFor(look.motion)
         )
-        if (watching) {
-            // A footnote mark, not a second glyph. It says "this is the
-            // one that greets you", which is otherwise a fact buried two
-            // taps deep in settings and shown nowhere on the screen the
-            // device actually lives on.
-            Icon(
-                imageVector = Icons.Filled.Public,
-                contentDescription = stringResource(R.string.geofence_watching),
-                tint = colorResource(R.color.polestar_subtitle),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(surface.slot * WATCH_MARK_FRACTION)
-            )
-        }
     }
 }
 

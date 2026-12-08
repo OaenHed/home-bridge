@@ -28,6 +28,22 @@ interface Configurable {
     @get:DrawableRes
     val glyph: Int
 
+    /**
+     * A mark worn ON the glyph, or null for none.
+     *
+     * The thing itself answers what it is wearing, exactly as it
+     * answers which glyph it is. A screen that worked this out instead
+     * would be a second place deciding how a device looks, and that is
+     * how the globe came to be on the home screen and missing from
+     * settings: one fact, two places, only one of them told.
+     *
+     * Null here rather than abstract, because most configurables wear
+     * nothing and a section wears nothing by definition.
+     */
+    @get:DrawableRes
+    val badge: Int?
+        get() = null
+
     /** The fields to edit, in display order. */
     fun settings(): List<Setting>
 }

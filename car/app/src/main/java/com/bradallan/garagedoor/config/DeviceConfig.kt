@@ -142,6 +142,19 @@ abstract class DeviceConfig(
         get() = iconSetting.glyph
 
     /**
+     * The globe, when this is the device that greets you on arrival.
+     *
+     * Both conditions, and the second is the interesting one: a device
+     * that is switched OFF takes no slot and answers no press, so it
+     * cannot greet anybody either. Its geofence settings are untouched
+     * - centre, radius, highlight and the title of being the watched
+     * one all survive - so switching the device back on restores the
+     * greeting without anything to set up again.
+     */
+    override val badge: Int?
+        get() = if (isEnabled && geofence.isEnabled) R.drawable.ic_watching else null
+
+    /**
      * Position is moved rather than edited as a field, because a slot number
      * typed into a box can collide with another device's and there is no
      * sensible thing to do when it does. The settings screen hands out

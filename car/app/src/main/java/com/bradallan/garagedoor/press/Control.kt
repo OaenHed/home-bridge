@@ -19,6 +19,11 @@ class Control(
     val name: String,
     /** The hairline glyph. Fixed per device; only its colour moves. */
     @androidx.annotation.DrawableRes val glyph: Int,
+    /**
+     * A mark worn on that glyph, or null. The device's answer, carried
+     * rather than worked out here - see Configurable.badge.
+     */
+    @androidx.annotation.DrawableRes val badge: Int? = null,
     private val canvas: ObservedCanvas,
     startup: Press,
     /**

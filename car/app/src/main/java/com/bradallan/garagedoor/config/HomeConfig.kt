@@ -155,6 +155,7 @@ class HomeConfig(context: Context) {
                 id = device.id,
                 name = device.name,
                 glyph = device.glyph,
+                badge = device.badge,
                 canvas = canvas,
                 startup = device.startup(canvas),
                 trace = trace
@@ -197,17 +198,6 @@ class HomeConfig(context: Context) {
     fun highlightMillis(control: Control): Long {
         return devices.firstOrNull { it.id == control.id }?.geofence?.highlightMillis
             ?: (DEFAULT_HIGHLIGHT_SECONDS * 1_000L)
-    }
-
-    /**
-     * Whether this control is the one watching for an arrival.
-     *
-     * At most one ever is - see WatchedDevice - and the grid marks it
-     * with a globe, because a device that greets you and a device that
-     * does not otherwise look exactly alike.
-     */
-    fun watchesArrivals(control: Control): Boolean {
-        return devices.firstOrNull { it.id == control.id }?.geofence?.isEnabled == true
     }
 
     /** In the order the grid will show them. */
