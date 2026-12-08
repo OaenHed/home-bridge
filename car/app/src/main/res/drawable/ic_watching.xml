@@ -2,24 +2,30 @@
     The mark a device wears when it is the one watching for an arrival.
 
     A globe, because what it says is "this one knows where you are" -
-    and at asterisk size a glyph has to be recognisable from its
-    silhouette alone, which rules out anything with a radius or a pin in
-    it. Material's own "public" path, so it reads as a system mark
-    rather than as decoration somebody drew.
+    and at this size a glyph has to be recognisable from its silhouette
+    alone, which rules out anything with a radius or a map pin in it.
 
-    Filled rather than hairline, unlike every device glyph here. It is
-    deliberately not of the same family: a mark that looked like a
-    device would read as a second device.
+    SELF-COLOURED, unlike every device glyph here, which are hairline
+    outlines in whatever colour the door currently is. Two reasons to
+    try it that way: a monochrome ring in the corner of a monochrome
+    house reads as part of the house - the first attempt was mistaken
+    for a badly drawn chimney - and earth colours say "where" without a
+    word. The alpha is still inherited, so it breathes, blinks and dims
+    with the device it sits on; only the hue is its own.
+
+    Material's "public" path in green over a blue disc, so the sea
+    shows through the gaps. Borrowed rather than drawn, because a globe
+    somebody sketches at 24dp looks like a sketch.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- No android:tint. Whoever draws this says what colour it is,
-         so the mark and the glyph it sits on cannot end up tinted by
-         two different decisions. -->
     <path
-        android:fillColor="@android:color/white"
+        android:fillColor="#1565C0"
+        android:pathData="M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2z" />
+    <path
+        android:fillColor="#43A047"
         android:pathData="M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM11,19.93c-3.95,-0.49 -7,-3.85 -7,-7.93 0,-0.62 0.08,-1.21 0.21,-1.79L9,15v1c0,1.1 0.9,2 2,2v1.93zM17.9,17.39c-0.26,-0.81 -1,-1.39 -1.9,-1.39h-1v-3c0,-0.55 -0.45,-1 -1,-1L8,12v-2h2c0.55,0 1,-0.45 1,-1L11,7h2c1.1,0 2,-0.9 2,-2v-0.41c2.93,1.19 5,4.06 5,7.41 0,2.08 -0.8,3.97 -2.1,5.39z" />
 </vector>

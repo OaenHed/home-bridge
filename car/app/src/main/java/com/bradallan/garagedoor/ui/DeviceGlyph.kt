@@ -2,8 +2,10 @@ package com.bradallan.garagedoor.ui
 
 import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -54,16 +56,24 @@ fun DeviceGlyph(
             modifier = Modifier.fillMaxSize()
         )
         if (badge != null) {
-            Icon(
+            // Image, not Icon: Icon tints whatever it is given a single
+            // colour, and this one keeps its own. The ALPHA is still
+            // the device's, from the Box above, so the mark breathes,
+            // blinks and dims with the glyph it sits on - which is the
+            // part that has to stay true. Only the hue is its own.
+            Image(
                 painter = painterResource(badge),
                 // Null: the mark is part of the picture, and a reader
                 // announcing a second icon on every tile would be
                 // reading furniture. What it MEANS is said where it is
                 // set, in the geofence panel.
                 contentDescription = null,
-                tint = colorResource(tint),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    // Proud of the corner, deliberately. Sitting inside
+                    // the outline made it read as part of the house -
+                    // the first version was taken for a chimney.
+                    .offset(x = size * BADGE_NUDGE, y = -size * BADGE_NUDGE)
                     .size(size * BADGE_FRACTION)
             )
         }
@@ -78,4 +88,12 @@ fun DeviceGlyph(
  * one greets you, small enough that the glyph underneath is still what
  * the slot is about.
  */
-private const val BADGE_FRACTION = 0.34f
+private const val BADGE_FRACTION = 0.28f
+
+/**
+ * How far it sits outside the glyph's corner, up and to the right.
+ *
+ * Enough to break the outline. A mark tucked inside a hairline drawing
+ * joins it; one that overlaps the corner reads as something attached.
+ */
+private const val BADGE_NUDGE = 0.10f
