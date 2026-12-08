@@ -409,6 +409,14 @@ class MerossDoorDriver(DeviceDriver):
                 device_key=values["device_key"],
                 device_uuid=values["device_uuid"],
                 channel=int(values.get("channel", 0)),
+                # The module is assumed to be acting on its last command
+                # for as long as the door takes to travel - see
+                # MerossLanDoorDevice.request. The longer of the two,
+                # because a repeat has to clear whichever is running.
+                transit_seconds=max(
+                    float(values.get("open_seconds", 12.0)),
+                    float(values.get("close_seconds", 11.0)),
+                ),
                 logger=self._log.getChild("meross"),
             ),
             clock=self._clock,
