@@ -219,6 +219,18 @@ systemctl restart garagebridge
 sleep 3
 
 echo
+# WHICH CODE IS NOW RUNNING, before anything else.
+#
+# The one question an install has to answer, and the only output anybody
+# reads is this block - so it belongs here rather than only in the
+# journal. It was in the journal alone for a day, and in that day a
+# reverted build was tested twice without being installed, because
+# "staged" and "running" look identical from the terminal that ran the
+# deploy.
+#
+# Read from the INSTALLED tree, never from the staged one. The staged
+# copy is what was shipped; this is what the service will execute.
+echo "    code    : $(cat "$DEST/REVISION" 2>/dev/null || echo 'unstamped - not shipped by deploy-to-pi.sh')"
 echo "    scope   : system (starts at boot, no login needed)"
 echo "    runs as : $(systemctl show garagebridge -p User --value)"
 echo "    active  : $(systemctl is-active garagebridge)"
