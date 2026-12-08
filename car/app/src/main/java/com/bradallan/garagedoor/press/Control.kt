@@ -99,6 +99,29 @@ class Control(
     }
 
     /**
+     * Somebody pressed it while it was refusing presses.
+     *
+     * Recorded and otherwise ignored - the control stays greyed and
+     * nothing is queued, which is the rule a withheld press has always
+     * followed. What changes is that it stops being INVISIBLE.
+     *
+     * A disabled control fires no callback, so an attempt on one left
+     * no mark anywhere: not in the trace, not on the bridge, nowhere.
+     * That cost a real diagnosis. A door was opened and stopped, the
+     * owner was certain the stop came within three seconds, and every
+     * log said six - because the first tap landed in the two-second
+     * guard after a press that lifts the door off the floor, and
+     * vanished. Six seconds of travel is what the bridge then had to
+     * reason about, and everything downstream inherited it.
+     *
+     * One line costs nothing and makes the next occurrence a fact
+     * rather than a reconstruction.
+     */
+    fun ignored() {
+        trace?.note("$name pressed while withheld - ignored")
+    }
+
+    /**
      * Offer this control to whoever is looking.
      *
      * The ANNOUNCE half of the geofence split - see docs/GEOFENCE.md.
