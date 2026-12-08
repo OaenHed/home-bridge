@@ -33,6 +33,10 @@ class Remembering : Preferences {
         values[key] = value
     }
 
+    override fun clear() {
+        values.clear()
+    }
+
     /** Puts something in that is not JSON, the way a bad write would. */
     fun corrupt(key: String) {
         values[key] = "{not json at all"

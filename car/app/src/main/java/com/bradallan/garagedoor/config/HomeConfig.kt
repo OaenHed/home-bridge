@@ -62,9 +62,18 @@ class HomeConfig(context: Context) {
      * asking the bridge what it holds were logcat-only, which on a car
      * is the same as nowhere.
      */
+    /**
+     * The file the trace is kept in, held so it can be erased.
+     *
+     * Named rather than built inline because "forget everything" has to
+     * reach it. The record of what this app did is as much a thing left
+     * behind on a handed-back car as the credential is.
+     */
+    private val traceLog = TraceLog(context.applicationContext)
+
     val trace = Trace(
         toLogcat = { section.showsDiagnostics },
-        log = TraceLog(context.applicationContext)
+        log = traceLog
     )
 
     val section: SectionConfig = SectionConfig(
@@ -198,6 +207,32 @@ class HomeConfig(context: Context) {
     fun highlightMillis(control: Control): Long {
         return devices.firstOrNull { it.id == control.id }?.geofence?.highlightMillis
             ?: (DEFAULT_HIGHLIGHT_SECONDS * 1_000L)
+    }
+
+    /**
+     * Forget this house entirely.
+     *
+     * Everything the app has ever written on this device: the bridge
+     * addresses, the credential, every device's name, slot, icon and
+     * fence, and the record of what the app did. For handing a car back
+     * at the end of a lease, or selling a phone.
+     *
+     * What it CANNOT do is revoke the credential at the other end. The
+     * bridge requires the enrolment phrase to forget a client, and this
+     * app deliberately never stores the phrase - so the token is dead
+     * here and still listed there until somebody removes it on the
+     * admin page. The confirmation says so, because finding out later
+     * is worse.
+     *
+     * Nothing here tries to tidy up afterwards. Every Setting holds its
+     * value in observable state read once at construction, so the only
+     * honest thing after this is to build them all again - which is why
+     * the caller recreates the screen rather than this trying to reset
+     * objects one by one.
+     */
+    fun forgetEverything() {
+        traceLog.clear()
+        store.clear()
     }
 
     /** In the order the grid will show them. */

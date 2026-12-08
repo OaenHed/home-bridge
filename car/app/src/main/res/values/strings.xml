@@ -81,4 +81,9 @@
     <string name="trace_title">Diagnostics</string>
     <string name="trace_empty">Nothing recorded yet.</string>
     <string name="trace_clear">Clear</string>
+    <!-- Handing the device on. See SettingsActivity.ForgetEverything. -->
+    <string name="clear_all">Clear all</string>
+    <string name="clear_all_title">Forget everything on this device?</string>
+    <string name="clear_all_detail">The bridge address, this device\'s credential, every device and its settings, and the diagnostic log. It cannot be undone.\n\nThe bridge will still list this device until you revoke it on the admin page.</string>
+    <string name="clear_all_confirm">Forget everything</string>
 </resources>

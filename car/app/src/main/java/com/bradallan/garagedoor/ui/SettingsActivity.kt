@@ -7,6 +7,7 @@ import android.location.LocationManager
 import android.net.nsd.NsdManager
 import android.os.Bundle
 import android.widget.Toast
+import android.app.Activity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -252,9 +253,85 @@ private fun SettingsScreen(
                 // - and anything below a panel that long is a thing
                 // nobody scrolls to.
                 Diagnostics(config)
+
+                // Last of all, below even the record of what happened,
+                // because it is the one control here that destroys
+                // something. Nothing worth reaching for sits under it.
+                ForgetEverything(config)
             }
         }
     }
+}
+
+/**
+ * Hands the device on: forget the house entirely.
+ *
+ * For a car going back at the end of a lease, or a phone being sold.
+ * Whoever gets it next must not be holding a credential that opens
+ * somebody's garage, and must not have to be trusted not to look.
+ *
+ * **It cannot fail, and that is a property of what it does rather than
+ * of how carefully it is written.** There is no network call in it. It
+ * does not ask the bridge's permission, does not check the bridge is
+ * reachable, and does not care whether the bridge still exists - it
+ * erases what is on THIS device, which is the only thing that is
+ * actually being handed over. A reset that could be refused by an
+ * unreachable Raspberry Pi would be useless at exactly the moment
+ * somebody needs it: standing at a dealership, miles from the house.
+ *
+ * The confirmation says what will go, and says the one thing that will
+ * NOT: the bridge still lists this device until somebody revokes it on
+ * the admin page, because revoking needs the enrolment phrase and this
+ * app deliberately never stores one. Finding that out later is worse
+ * than reading it here.
+ */
+@Composable
+private fun ForgetEverything(config: HomeConfig) {
+    val activity = LocalContext.current as? Activity
+    var asking by remember { mutableStateOf(false) }
+
+    Spacer(Modifier.height(32.dp))
+    Divider(color = colorResource(R.color.polestar_fault), thickness = 1.dp)
+    Spacer(Modifier.height(8.dp))
+
+    TextButton(onClick = { asking = true }) {
+        Text(
+            text = stringResource(R.string.clear_all),
+            color = colorResource(R.color.polestar_fault)
+        )
+    }
+    Spacer(Modifier.height(16.dp))
+
+    if (!asking) {
+        return
+    }
+
+    AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text(stringResource(R.string.clear_all_title)) },
+        text = { Text(stringResource(R.string.clear_all_detail)) },
+        confirmButton = {
+            TextButton(onClick = {
+                asking = false
+                config.forgetEverything()
+                // Every Setting read its value once, at construction,
+                // so the only honest thing now is to build them all
+                // again. Recreating does that and lands on the empty
+                // screen a first run shows.
+                activity?.recreate()
+            }) {
+                Text(
+                    text = stringResource(R.string.clear_all_confirm),
+                    color = colorResource(R.color.polestar_fault)
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { asking = false }) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
 }
 
 /** One family's name, over the devices in it. */
@@ -322,17 +399,15 @@ private fun DeviceRow(
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            painter = painterResource(device.glyph),
-            contentDescription = null,
-            tint = colorResource(
-                if (device.isEnabled) {
-                    R.color.polestar_accent
-                } else {
-                    R.color.polestar_subtitle
-                }
-            ),
-            modifier = Modifier.size(28.dp)
+        DeviceGlyph(
+            glyph = device.glyph,
+            badge = device.badge,
+            tint = if (device.isEnabled) {
+                R.color.polestar_accent
+            } else {
+                R.color.polestar_subtitle
+            },
+            size = 28.dp
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -904,13 +979,13 @@ private fun Group(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                painter = painterResource(configurable.glyph),
-                contentDescription = null,
+            DeviceGlyph(
+                glyph = configurable.glyph,
+                badge = configurable.badge,
                 // Always orange here, as on the admin page: in settings
                 // the glyph identifies the thing, it does not report on it.
-                tint = colorResource(R.color.polestar_accent),
-                modifier = Modifier.size(28.dp)
+                tint = R.color.polestar_accent,
+                size = 28.dp
             )
             Spacer(Modifier.width(12.dp))
             Text(

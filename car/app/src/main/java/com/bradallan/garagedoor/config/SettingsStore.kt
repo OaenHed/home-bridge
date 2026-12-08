@@ -35,6 +35,20 @@ interface Preferences {
     fun putText(key: String, value: String)
     fun flag(key: String, fallback: Boolean): Boolean
     fun putFlag(key: String, value: Boolean)
+
+    /**
+     * Forget everything. Not a key, not a group - the lot.
+     *
+     * For handing the device on: a car going back at the end of a
+     * lease, a phone being sold. Whoever gets it next must not be
+     * holding a credential that opens somebody's garage, and must not
+     * have to be trusted not to look.
+     *
+     * Deliberately not expressible as a list of keys to remove. A list
+     * is a thing that goes stale the next time something new is stored,
+     * and the one time it matters is the one time nobody will check.
+     */
+    fun clear()
 }
 
 class SettingsStore(context: Context) : Preferences {
@@ -60,6 +74,14 @@ class SettingsStore(context: Context) : Preferences {
 
     override fun putFlag(key: String, value: Boolean) {
         prefs.edit().putBoolean(key, value).apply()
+    }
+
+    override fun clear() {
+        // commit, not apply. The caller rebuilds the whole screen off
+        // the back of this, and an asynchronous write can still be in
+        // flight when the new objects read - which would resurrect
+        // exactly what was being erased.
+        prefs.edit().clear().commit()
     }
 
     /** True once the owner has told us where the bridge is. */
