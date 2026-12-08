@@ -48,12 +48,26 @@ fun DeviceGlyph(
     alpha: Float = 1f,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier = modifier.size(size).alpha(alpha)) {
+    // The alpha goes on each CHILD, never on this Box, and that is not
+    // a style choice either.
+    //
+    // Modifier.alpha below 1f composites the node offscreen, and an
+    // offscreen layer is bounded by the node that made it - so anything
+    // drawn outside those bounds is cut off. The mark overhangs the
+    // glyph's corner on purpose, so the moment a door started breathing
+    // it lost its top-right quadrant to a square edge. At rest there is
+    // no layer and nothing was wrong, which is why it only appeared
+    // while pulsing.
+    //
+    // Per child, each layer encloses only its own drawing and nothing
+    // is clipped. The Box itself stays plain, and a plain Box does not
+    // clip.
+    Box(modifier = modifier.size(size)) {
         Icon(
             painter = painterResource(glyph),
             contentDescription = name,
             tint = colorResource(tint),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize().alpha(alpha)
         )
         if (badge != null) {
             // Image, not Icon: Icon tints whatever it is given a single
@@ -75,6 +89,7 @@ fun DeviceGlyph(
                     // the first version was taken for a chimney.
                     .offset(x = size * BADGE_NUDGE, y = -size * BADGE_NUDGE)
                     .size(size * BADGE_FRACTION)
+                    .alpha(alpha)
             )
         }
     }
