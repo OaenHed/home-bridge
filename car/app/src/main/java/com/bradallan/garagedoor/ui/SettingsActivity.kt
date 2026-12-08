@@ -291,7 +291,11 @@ private fun ForgetEverything(config: HomeConfig) {
     var asking by remember { mutableStateOf(false) }
 
     Spacer(Modifier.height(32.dp))
-    Divider(color = colorResource(R.color.polestar_fault), thickness = 1.dp)
+    // Orange, like every other rule on this screen. A rule separates
+    // groups; it is not itself a warning, and a red one made the whole
+    // bottom of the page read as a problem. The BUTTON is red, which is
+    // where the warning belongs - on the thing that does something.
+    Divider(color = colorResource(R.color.polestar_accent), thickness = 1.dp)
     Spacer(Modifier.height(8.dp))
 
     TextButton(onClick = { asking = true }) {
