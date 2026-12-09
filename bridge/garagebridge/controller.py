@@ -54,7 +54,14 @@ import logging
 from .device import Clock, DeviceUnreachable, DoorDevice
 from .garagedoor import GarageDoor, PressOutcome, PressResult
 from .iot import ProbeResult
-from .doorstate import Direction, DoorPosition, DoorStatus, Interruption, NextAction
+from .doorstate import (
+    Direction,
+    DoorPosition,
+    DoorStatus,
+    Interruption,
+    NextAction,
+    NextPress,
+)
 
 
 # A door caught a hair from the end would otherwise be called arrived
@@ -230,50 +237,44 @@ class DoorController(GarageDoor):
 
     @property
     def status(self) -> DoorStatus:
+        press = self._next_press()
         return DoorStatus(
             position=self._position,
-            next_action=self._predict_next_action(),
+            next_action=press.action,
             direction=self._direction,
             online=self._online,
             sensor_closed=self._sensor_closed,
             seconds_in_position=self._clock.monotonic() - self._position_since,
             close_failed=self._close_failed,
             travel_seconds=self._applicable_travel(),
-            withheld_seconds=self._withheld_for(),
+            withheld_seconds=press.withheld_seconds,
         )
 
-    def _relay_target(self) -> DoorPosition:
-        """The value a press would put on the wire, right now.
+    def _next_press(self) -> NextPress:
+        """Everything that follows from the next press, decided once.
 
-        ALWAYS the opposite of the sensor, deliberately and every time.
-        It is how a device with a position API is made to behave like a
-        button: the module fires its relay when the state it is given
-        differs from what it believes, and the reed switch is what it
-        believes once it has settled.
+        The ONLY place this controller works out what a press means.
+        What the door will do, what to believe afterwards, what goes on
+        the wire and whether it can achieve anything were once four
+        separate derivations here - two of them the same ladder of
+        positions written out twice - and nothing obliged them to agree.
+        A week went into one of them being wrong.
 
-        One method rather than the expression written wherever it is
-        needed. It was in two places for about an hour - the press and
-        the figure telling a client when the next press could land - and
-        two copies of this particular rule are how a door gets sent a
-        command nobody can predict. The whole of the last two days was
-        one of them being wrong.
+        Fresh each time rather than cached: it depends on the sensor and
+        on the clock, and a stale copy of this particular answer is the
+        exact failure it exists to prevent.
         """
-        return DoorPosition.OPEN if self._sensor_closed else DoorPosition.CLOSED
-
-    def _withheld_for(self) -> float:
-        """How long until the next press could actually do something.
-
-        Zero unless the press that is coming would repeat the command
-        the module is still acting on - which is the reverse after a
-        stop, and nothing else. A stop itself always lands: it is the
-        opposite of what was last sent.
-        """
-        if self._last_relay is None:
-            return 0.0
-        if self._relay_target() is not self._last_relay:
-            return 0.0
-        left = self._module_window_seconds - (self._clock.monotonic() - self._last_relay_at)
-        return max(0.0, left)
+        since = None
+        if self._last_relay is not None:
+            since = self._clock.monotonic() - self._last_relay_at
+        return NextPress.decide(
+            position=self._position,
+            direction=self._direction,
+            sensor_closed=self._sensor_closed,
+            last_relay=self._last_relay,
+            since_last_relay=since,
+            module_window_seconds=self._module_window_seconds,
+        )
 
     def _applicable_travel(self) -> float:
         """How long the current movement has LEFT, for whoever is watching.
@@ -345,26 +346,6 @@ class DoorController(GarageDoor):
         if self._position is DoorPosition.MOVING:
             return max(self._open_seconds, self._close_seconds)
         return self._open_seconds
-
-    def _predict_next_action(self) -> NextAction:
-        """What the opener will do with the next pulse.
-
-        It alternates: from rest it travels opposite to last time, and while
-        moving it stops. Where we genuinely do not know which way it went
-        last, we say so rather than promise.
-        """
-        if self._position is DoorPosition.CLOSED:
-            return NextAction.OPEN
-        if self._position.is_moving:
-            return NextAction.STOP
-        if self._position is DoorPosition.OPEN:
-            return NextAction.CLOSE
-        if self._position in (DoorPosition.STOPPED, DoorPosition.NOT_CLOSED):
-            if self._direction is Direction.UP:
-                return NextAction.CLOSE
-            if self._direction is Direction.DOWN:
-                return NextAction.OPEN
-        return NextAction.UNKNOWN
 
     def _move_to(self, position: DoorPosition, direction: Direction | None = None) -> None:
         if direction is not None:
@@ -588,16 +569,17 @@ class DoorController(GarageDoor):
             self._hold_until = 0.0
             self._held_interruption = None
 
-            # The value the MSG100 will actually act on - NOT the caller's
-            # intent, which is a different thing entirely and must not be
-            # confused with it. See the module docstring.
+            # Decided ONCE, here, and then carried out. What goes on
+            # the wire, what the door will do and what to believe
+            # afterwards all come from this one object - see NextPress.
+            # They were separate derivations until they disagreed.
             #
-            # This ALWAYS contradicts the sensor, deliberately and every
-            # time. It is how a device with a position API is made to
-            # behave like a button.
-            relay_target = self._relay_target()
+            # Note what it is NOT: the caller's intent. That is a
+            # different thing entirely and must not be confused with it.
+            # See the module docstring.
+            press = self._next_press()
             try:
-                await self._device.request(relay_target)
+                await self._device.request(press.relay)
             except DeviceUnreachable as error:
                 self._log.warning("press failed: %s", error)
                 self._online = False
@@ -608,11 +590,11 @@ class DoorController(GarageDoor):
             # never reached the module cannot be the one it is acting
             # on, and treating it as such would withhold the next press
             # for nothing.
-            self._last_relay = relay_target
+            self._last_relay = press.relay
             self._last_relay_at = now
 
             self._close_failed = False
-            self._apply_expected_effect()
+            self._apply_expected_effect(press)
 
             # EVERY pulse earns a pause now, not only the one off the
             # floor. Two reasons for one mechanism, and the longer wins:
@@ -626,12 +608,12 @@ class DoorController(GarageDoor):
             #                 the next one. The caller's number, honoured
             #                 as given
             #
-            # relay_target is OPEN only when the sensor read closed, so
+            # press.relay is OPEN only when the sensor read closed, so
             # that second case is exactly "a pulse that started the door
             # off the floor" and nothing else.
             self._held_interruption = None
             settle = self._pulse_spacing_seconds
-            if relay_target is DoorPosition.OPEN and open_guard_seconds > settle:
+            if press.relay is DoorPosition.OPEN and open_guard_seconds > settle:
                 settle = open_guard_seconds
                 self._log.info("opening - guarded for %.1fs", open_guard_seconds)
             self._hold_until = now + settle
@@ -690,7 +672,7 @@ class DoorController(GarageDoor):
         if self._clock.monotonic() < self._confirm_until:
             return None
 
-        expected = self._predict_next_action()
+        expected = self._next_press().action
         if intent is expected and expected is not NextAction.UNKNOWN:
             return None
 
@@ -718,39 +700,15 @@ class DoorController(GarageDoor):
             DoorPosition.UNKNOWN: "Position unknown",
         }[self._position]
 
-    def _apply_expected_effect(self) -> None:
-        """Predict what that pulse did, to be corrected later by the sensor."""
-        position = self._position
+    def _apply_expected_effect(self, press: NextPress) -> None:
+        """Believe what that pulse did, to be corrected later by the sensor.
 
-        if position is DoorPosition.CLOSED:
-            self._move_to(DoorPosition.OPENING, Direction.UP)
-            return
-
-        if position.is_moving:
-            # Stops dead partway. The direction is deliberately kept, because
-            # the next press alternates off the direction it was travelling.
-            self._move_to(DoorPosition.STOPPED)
-            return
-
-        if position is DoorPosition.OPEN:
-            self._move_to(DoorPosition.CLOSING, Direction.DOWN)
-            return
-
-        if position in (DoorPosition.STOPPED, DoorPosition.NOT_CLOSED):
-            if self._direction is Direction.UP:
-                self._move_to(DoorPosition.CLOSING, Direction.DOWN)
-                return
-            if self._direction is Direction.DOWN:
-                self._move_to(DoorPosition.OPENING, Direction.UP)
-                return
-            # Stationary, with no known last direction (for example after
-            # a close that did not complete). The pulse started the motor
-            # - we just cannot promise whether it went up or down.
-            self._move_to(DoorPosition.MOVING, Direction.NONE)
-            return
-
-        # No idea where it was before the pulse; the sensor may rescue us.
-        self._move_to(DoorPosition.UNKNOWN, Direction.NONE)
+        It applies what the press already decided rather than deciding
+        again. This used to walk the same ladder of positions as the
+        action prediction did, one function apart - two answers to "what
+        does a press do here", with nothing making them agree.
+        """
+        self._move_to(press.becomes, press.heading)
 
     # Polling used to live here as run_polling. It moved to the service,
     # which now keeps every device warm through report() rather than

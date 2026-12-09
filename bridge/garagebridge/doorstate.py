@@ -70,6 +70,138 @@ class NextAction(enum.Enum):
 
 
 @dataclass(frozen=True)
+class NextPress:
+    """What the next press will do, decided once.
+
+    THE WHOLE POINT. Four things follow from one press and they used to
+    be worked out in four places: what the door will do (for the button's
+    label), what to believe afterwards (dead reckoning), what value goes
+    on the wire, and whether that value can achieve anything at all.
+    Two of them - the label and the belief - were the SAME ladder of
+    positions written out twice, free to drift, and the other two were
+    one-line expressions copied where needed.
+
+    Nothing about a press is decided anywhere else now. Given where the
+    door is and what the module was last told, this says everything that
+    follows, and the controller carries it out.
+
+    It is a value, built from facts and holding no clock, so the whole
+    decision can be examined in a test without a door, a bridge or a
+    network - which is what makes the awkward cases cheap to pin down.
+    """
+
+    #: What the opener will do with it - for the caller's button.
+    action: NextAction
+    #: What the door becomes, assuming the relay fires.
+    becomes: DoorPosition
+    #: Which way it is then travelling, or None to keep what it had.
+    heading: Direction | None
+    #: The value that makes the relay fire. See `decide`.
+    relay: DoorPosition
+    #: How long this press stays pointless. Zero almost always.
+    withheld_seconds: float = 0.0
+
+    @property
+    def lands(self) -> bool:
+        """Whether sending it now would do anything at all."""
+        return self.withheld_seconds <= 0.0
+
+    @classmethod
+    def decide(
+        cls,
+        *,
+        position: DoorPosition,
+        direction: Direction,
+        sensor_closed: bool,
+        last_relay: DoorPosition | None = None,
+        since_last_relay: float | None = None,
+        module_window_seconds: float = 0.0,
+    ) -> "NextPress":
+        """Work out everything that follows from pressing, once.
+
+        THE RELAY VALUE is always the opposite of the sensor. That is how
+        a device with a position API is made to behave like a button: the
+        module fires its relay when the state it is given differs from
+        what it believes, and the reed switch is what it believes once it
+        has settled. It is not a request about the door - which way the
+        door goes is the opener's decision, from its single button, as it
+        always was.
+
+        WHETHER IT LANDS is the same rule looked at from the other side.
+        The module goes on acting on what it was last told for the length
+        of its own door timer, so a press whose value repeats that is
+        dropped - not refused, not sent in error, just ignored. The
+        bridge cannot see it happen, because the only feedback is a reed
+        switch reporting shut or not-shut much later, so it would
+        otherwise be recorded as a press over a door standing still.
+
+        THE ASYMMETRY IS REAL AND WORTH SAYING OUT LOUD. Stopping a
+        RISING door lands: the last command was "open" and the stop sends
+        "closed". Stopping a FALLING door does not: the last command was
+        already "closed" and so is the stop. Reversing after a stop has
+        the same shape. Nothing here can fix that - it is the module, and
+        a dry contact would not have the problem - but saying so lets a
+        control grey itself honestly instead of pretending.
+        """
+        action, becomes, heading = cls._outcome(position, direction)
+        relay = DoorPosition.OPEN if sensor_closed else DoorPosition.CLOSED
+
+        withheld = 0.0
+        if (
+            last_relay is relay
+            and since_last_relay is not None
+            and since_last_relay < module_window_seconds
+        ):
+            withheld = module_window_seconds - since_last_relay
+
+        return cls(
+            action=action,
+            becomes=becomes,
+            heading=heading,
+            relay=relay,
+            withheld_seconds=max(0.0, withheld),
+        )
+
+    @staticmethod
+    def _outcome(
+        position: DoorPosition, direction: Direction
+    ) -> tuple[NextAction, DoorPosition, Direction | None]:
+        """The opener's own behaviour: one ladder, walked once.
+
+        It alternates. From rest it travels opposite to last time; while
+        moving it stops. Where we genuinely do not know which way it went
+        last, we say so rather than promise - UNKNOWN is not a failure,
+        it is the honest answer after a restart or after somebody used
+        the remote.
+
+        A stop keeps the direction it was travelling (heading None), and
+        that is deliberate: the press after it alternates off that
+        direction.
+        """
+        if position is DoorPosition.CLOSED:
+            return NextAction.OPEN, DoorPosition.OPENING, Direction.UP
+
+        if position.is_moving:
+            return NextAction.STOP, DoorPosition.STOPPED, None
+
+        if position is DoorPosition.OPEN:
+            return NextAction.CLOSE, DoorPosition.CLOSING, Direction.DOWN
+
+        if position in (DoorPosition.STOPPED, DoorPosition.NOT_CLOSED):
+            if direction is Direction.UP:
+                return NextAction.CLOSE, DoorPosition.CLOSING, Direction.DOWN
+            if direction is Direction.DOWN:
+                return NextAction.OPEN, DoorPosition.OPENING, Direction.UP
+            # Stationary with no known last direction - after a close
+            # that did not complete, say. The pulse starts the motor; we
+            # just cannot promise which way it goes.
+            return NextAction.UNKNOWN, DoorPosition.MOVING, Direction.NONE
+
+        # No idea where it was. The sensor may rescue us.
+        return NextAction.UNKNOWN, DoorPosition.UNKNOWN, Direction.NONE
+
+
+@dataclass(frozen=True)
 class Interruption:
     """A declared intent that the door disagreed with.
 
