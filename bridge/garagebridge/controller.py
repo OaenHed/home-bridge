@@ -75,61 +75,26 @@ MIN_TRAVEL_SECONDS = 1.0
 # IS on file falls back to the same number this class would have used.
 DEFAULT_CLOSE_GRACE_SECONDS = 5.0
 
-# How long the MSG100 goes on acting on the state it was last given.
+# How long the bridge leaves between pulses of its own.
 #
-# Not the opener. That was the original guess and the wall button
-# disproves it: from the wall the same door stops and reverses
-# immediately. It is the module, which takes a state rather than a
-# button press, fires the relay only when that state CHANGES, and holds
-# what it was last told for the length of its own "door open/close
-# duration" - a setting in the Meross app, in steps of five, shipped at
-# fifteen.
+# What a logic board does with a trigger that arrives too soon: nothing.
+# A pulse sent inside that gap is worse than no pulse at all, because it
+# is assumed to have landed (see _apply_expected_effect) and the door
+# then spends a whole travel time being described as moving when it
+# never left. A door was stopped halfway, pressed again 1.0s later, and
+# reported closing for thirteen seconds before the bridge invented a
+# close that had failed - over a door that had not moved since the stop.
 #
-# This matters in exactly one place: a door stopped part way, where the
-# next press would repeat the command that stopped it. That repeat is
-# dropped - not refused by the opener, not sent in error, just ignored -
-# and the bridge cannot see it happen, because the only feedback is a
-# reed switch that says shut or not-shut, much later.
+# Specified rather than measured, and comfortably longer than any
+# debounce actually observed. A press inside it is REFUSED and says so,
+# which is the one thing the bridge can do honestly. Pretending is what
+# it did before.
 #
-# THIS FIGURE MUST MATCH THE MEROSS APP. Too low and the bridge sends
-# into the window again; too high and it withholds a reverse that would
-# have worked.
-#
-# So a pulse sent inside that window is worse than no pulse at all. It is
-# assumed to have landed (see _apply_expected_effect), and the door then
-# spends a whole travel time being described as moving when it never
-# left. That is not a hypothetical: a door was stopped halfway, pressed
-# again 1.0s later, and the bridge reported it closing for thirteen
-# seconds before inventing a close that had failed - over a door that had
-# not moved since the stop.
-#
-# Specified rather than measured, like the rest of the timings here, and
-# comfortably longer than any debounce actually observed. A press inside
-# the window is REFUSED and says so, which is the one thing the bridge
-# can do honestly. Pretending is what it did before.
+# NOT the module's own door timer, which is a different number with a
+# different owner and is asked of the device - see
+# DoorDevice.repeat_window_seconds. These two were one comment for a
+# while and the confusion cost a week.
 DEFAULT_PULSE_SPACING_SECONDS = 1.5
-
-# NOT KNOWN, and that is the value.
-#
-# How long a module goes on acting on the last command it was given is a
-# setting inside the module, and nothing here can read it - there is no
-# namespace that reports it, only the slider in the vendor's own app. So
-# the bridge is told, or it does not know.
-#
-# Zero means "withhold nothing", which is the only honest answer to a
-# question nobody has answered. It was 15 - the factory setting, written
-# in here as a plausible stand-in - and a plausible stand-in is worse
-# than no answer at all, because it is acted on. An owner whose module
-# was set to 5 had the button greyed for fifteen seconds after every
-# stop, on the strength of a number nobody had entered and nothing had
-# measured. The guess was indistinguishable from a fact all the way to
-# the screen.
-#
-# The cost of zero is the behaviour that was there before any of this:
-# a reverse inside the module's window is sent, dropped, and recorded as
-# a press. That is a known fault with a known cause. A button that locks
-# itself for fifteen seconds is a new one, invented here.
-DEFAULT_MODULE_WINDOW_SECONDS = 0.0
 
 
 class DoorController(GarageDoor):
@@ -149,10 +114,6 @@ class DoorController(GarageDoor):
         # as the grace: it is the bridge's tolerance of the hardware, not
         # a fact about anybody's door.
         pulse_spacing_seconds: float = DEFAULT_PULSE_SPACING_SECONDS,
-        # The owner's figure, copied from the Meross app. Defaults to
-        # not-known rather than to the factory setting - see
-        # DEFAULT_MODULE_WINDOW_SECONDS.
-        module_window_seconds: float = DEFAULT_MODULE_WINDOW_SECONDS,
         offline_after_failures: int = 3,
         # Two minutes, not thirty seconds. The offer has to survive
         # somebody reading a warning, deciding, and reaching for the
@@ -169,7 +130,6 @@ class DoorController(GarageDoor):
         self._close_seconds = close_seconds
         self._close_grace_seconds = close_grace_seconds
         self._pulse_spacing_seconds = pulse_spacing_seconds
-        self._module_window_seconds = module_window_seconds
         # What the module was last told, and when.
         self._last_relay: DoorPosition | None = None
         self._last_relay_at = 0.0
@@ -293,7 +253,7 @@ class DoorController(GarageDoor):
             sensor_closed=self._sensor_closed,
             last_relay=self._last_relay,
             since_last_relay=since,
-            module_window_seconds=self._module_window_seconds,
+            module_window_seconds=self._device.repeat_window_seconds,
         )
 
     def _applicable_travel(self) -> float:

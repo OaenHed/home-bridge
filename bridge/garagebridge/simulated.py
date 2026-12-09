@@ -61,9 +61,15 @@ class SimulatedDoorDevice(DoorDevice):
         # several simulated doors can show a client more than one tile
         # state at once, without anything having to be pressed first.
         starts_open: bool = False,
+        # The module quirk, off by default. A simulated door is a fake
+        # OPENER with a fake relay on it, and a relay has no such window
+        # - so a test that wants to reproduce what a Meross does to a
+        # reverse asks for it by name. See DoorDevice.repeat_window_seconds.
+        repeat_window_seconds: float = 0.0,
     ) -> None:
         self._clock = clock
         self._travel_seconds = travel_seconds
+        self._repeat_window = repeat_window_seconds
         # Far enough back that the first press is never swallowed. A
         # simulated door that ignored its own first pulse would be
         # reproducing a fault nobody has.
@@ -77,6 +83,11 @@ class SimulatedDoorDevice(DoorDevice):
         self._updated_at = clock.monotonic()
         self.obstruct_next_close = False
         self._obstructing = False
+
+    @property
+    def repeat_window_seconds(self) -> float:
+        """Whatever this simulated module was told to pretend. Usually none."""
+        return self._repeat_window
 
     # -- inspection helpers, for tests only ------------------------------
 

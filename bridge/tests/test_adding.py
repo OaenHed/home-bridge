@@ -648,8 +648,7 @@ async def test_only_labels_and_timings_can_be_changed(client):
                                headers=ADMIN)).json()
 
     offered = [f["name"] for f in body["fields"]]
-    assert offered == [
-        "name", "open_seconds", "close_seconds", "module_window_seconds"]
+    assert offered == ["name", "open_seconds", "close_seconds"]
     for withheld in ("host", "device_uuid", "device_key", "channel"):
         assert withheld not in offered, f"{withheld} is not the owner's to type"
     assert "the-secret" not in str(body)

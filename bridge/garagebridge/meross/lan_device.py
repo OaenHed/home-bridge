@@ -29,12 +29,14 @@ from ..iot import ProbeResult
 from ..doorstate import DoorPosition
 from .discovery import HostAddress
 from .protocol import (
+    NAMESPACE_GARAGE_CONFIG,
     NAMESPACE_GARAGE_STATE,
     NAMESPACE_SYSTEM_ALL,
     MerossEnvelope,
     MerossProtocolError,
     describe_digest,
     read_garage_channel,
+    read_repeat_window,
 )
 
 
@@ -46,6 +48,11 @@ BACKOFF_CEILING = 300.0
 # Said whenever nothing answers. One spelling, in one place, because it
 # is the first thing to check and the last thing people think of.
 SAME_NETWORK = "Ensure that it's on the same network as this device."
+
+# The optional read gets a shorter leash than the ones that matter.
+# A firmware that does not implement the namespace costs this much,
+# once, and the bridge gets on with reading the door.
+WINDOW_TIMEOUT_SECONDS = 2.0
 
 
 class MerossLanDoorDevice(DoorDevice):
@@ -71,6 +78,10 @@ class MerossLanDoorDevice(DoorDevice):
         self._monotonic = monotonic
         self._failures = 0
         self._quiet_until = 0.0
+        # What the module says about its own door timer, and whether it
+        # has been asked. See repeat_window_seconds.
+        self._repeat_window = 0.0
+        self._window_settled = False
 
     async def _ensure_client(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -109,11 +120,100 @@ class MerossLanDoorDevice(DoorDevice):
             await self._client.aclose()
             self._client = None
 
-    async def _post(self, host: str, message: dict) -> dict:
+    async def _post(
+        self, host: str, message: dict, timeout: float | None = None
+    ) -> dict:
         client = await self._ensure_client()
-        response = await client.post(f"http://{host}/config", json=message)
+        response = await client.post(
+            f"http://{host}/config",
+            json=message,
+            **({} if timeout is None else {"timeout": timeout}),
+        )
         response.raise_for_status()
         return response.json()
+
+    # -- what the module knows about itself --------------------------------
+
+    @property
+    def repeat_window_seconds(self) -> float:
+        """The module's own door timer, as the module reported it.
+
+        See DoorDevice.repeat_window_seconds for what the number means
+        and why zero is a real answer rather than a missing one.
+
+        Read from the hardware that holds it, which is the only place it
+        exists. It was a field on the Add-a-door form for a day: the
+        owner read the slider in the Meross app and typed the number in
+        here, which is one fact in two places with nothing obliging them
+        to agree. The slider is the fact. This asks it.
+        """
+        return self._repeat_window
+
+    async def _settle_window(self) -> None:
+        """Ask the module its door timer, once, and never get in the way.
+
+        ONCE PER PROCESS, and that is the whole policy. The number lives
+        behind a slider somebody set when they installed the thing; it
+        does not change while the bridge runs, and a restart or a probe
+        picks up a change. Asking on every poll would be a second HTTP
+        round trip per read against a chip with a handful of sockets,
+        which is how this device was knocked off the air once already.
+
+        It deliberately does NOT go through _send, and that is the care
+        this needs rather than an oversight:
+
+        *No backoff.* _send counts a failure and arms the cool-off that
+        protects the device from being hammered. This read is optional.
+        A namespace the firmware does not implement would otherwise
+        poison the sensor reads that do work - the door would go offline
+        because the bridge asked an extra question.
+
+        *No rediscovery.* The address was good a moment ago; this runs
+        straight after a read that succeeded on it.
+
+        *Its own short timeout.* The sibling State namespace is known to
+        accept a GET on this firmware and then never answer it. If this
+        one does the same, it costs two seconds at startup and nothing
+        afterwards, because it is not asked again.
+
+        Everything is swallowed. There is no failure mode here that
+        should ever reach a caller asking where the door is.
+        """
+        if self._window_settled:
+            return
+        self._window_settled = True
+
+        message = self._envelope.build(NAMESPACE_GARAGE_CONFIG, "GET", {})
+        try:
+            answer = await self._post(
+                self._address.current(), message, timeout=WINDOW_TIMEOUT_SECONDS
+            )
+        except Exception as error:  # noqa: BLE001 - optional, never fatal
+            self._log.info(
+                "%s not answered (%s) - nothing will be withheld",
+                NAMESPACE_GARAGE_CONFIG,
+                type(error).__name__,
+            )
+            return
+
+        seconds = read_repeat_window(answer, self._channel)
+        if seconds is None:
+            # The payload WHOLE, because this is the first time anything
+            # has seen what this firmware answers here. A summary would
+            # throw away the one thing worth having.
+            self._log.info(
+                "%s answered but named no duration - nothing will be "
+                "withheld. It said: %s",
+                NAMESPACE_GARAGE_CONFIG,
+                json.dumps(answer.get("payload"), separators=(",", ":"))[:600],
+            )
+            return
+
+        self._repeat_window = seconds
+        self._log.info(
+            "module door duration is %.0fs - a repeat inside that is dropped",
+            seconds,
+        )
 
     async def _send(self, namespace: str, method: str, payload: dict) -> dict:
         """Send once; if the address has gone quiet, go looking and retry.
@@ -175,6 +275,11 @@ class MerossLanDoorDevice(DoorDevice):
         opposite of what they asked for. A failure here re-arms it.
         """
         self._quiet_until = 0.0
+        # Asked again, because this is somebody asking. The slider moves
+        # in the Meross app and nothing tells us; a probe is the one
+        # place a person has said "go and look now", and it is already
+        # the path that re-checks everything else about the device.
+        self._window_settled = False
         try:
             response = await self._send(NAMESPACE_SYSTEM_ALL, "GET", {})
         except DeviceUnreachable as error:
@@ -195,6 +300,7 @@ class MerossLanDoorDevice(DoorDevice):
             return ProbeResult(
                 False, f"answered at {host}, but {error}"
             )
+        await self._settle_window()
         return ProbeResult(True, f"answered at {host}{self._described(response)}")
 
     def _described(self, response: dict) -> str:
@@ -236,6 +342,13 @@ class MerossLanDoorDevice(DoorDevice):
             # A malformed answer is not the same as no answer, but for the
             # controller's purposes both mean 'we do not know'.
             raise DeviceUnreachable(str(error)) from error
+
+        # Only now, and only ever once. The device has just answered, so
+        # the address is good and the key signs correctly - which is the
+        # cheapest moment there is to ask it the one other thing we want
+        # to know about it. See _settle_window.
+        await self._settle_window()
+
         return SensorReading(fully_closed=not sensor_open)
 
     async def request(self, target: DoorPosition) -> None:

@@ -24,7 +24,6 @@ import httpx
 from ..adminpage import detect_lan_address
 from ..controller import (
     DEFAULT_CLOSE_GRACE_SECONDS,
-    DEFAULT_MODULE_WINDOW_SECONDS,
     DoorController,
 )
 from ..declared import DeviceSpec
@@ -139,27 +138,6 @@ MSG100_FIELDS: FieldSet = DOOR_FIELDS.extend(
         required=False,
         help="0 on an MSG100 - confirmed on firmware 7.1.1. Change it "
         "only if reading the door's state fails and names this setting.",
-    ),
-    Field(
-        name="module_window_seconds",
-        label="Meross door duration (seconds)",
-        kind=NUMBER,
-        # EMPTY, not the factory setting.
-        #
-        # Nothing can read this off the module, so a default here is a
-        # guess wearing the same clothes as an entered value, and it is
-        # acted on: it greys the button. 15 sat here for a day and
-        # greyed an owner's button for fifteen seconds after every stop
-        # over a module set to 5. Left blank, the bridge withholds
-        # nothing until somebody tells it the number.
-        default=0,
-        required=False,
-        help="Copy the 'door open/close duration' from the Meross app. "
-        "The module ignores a command sent while it is still acting on "
-        "the last one, which is why a door stopped part way will not "
-        "reverse immediately; this is how long that lasts. Left blank, "
-        "the press is sent anyway and may be silently dropped - which "
-        "is the behaviour without this field at all.",
     ),
     # device_mac was a field here and is gone. A Meross uuid ends with the
     # device's MAC, colons removed, so asking for it was asking somebody
@@ -441,9 +419,6 @@ class MerossDoorDriver(DeviceDriver):
             name=spec.name,
             open_seconds=float(values.get("open_seconds", 12.0)),
             close_seconds=float(values.get("close_seconds", 11.0)),
-            module_window_seconds=float(
-                values.get("module_window_seconds", DEFAULT_MODULE_WINDOW_SECONDS)
-            ),
             close_grace_seconds=float(
                 values.get("close_grace_seconds", DEFAULT_CLOSE_GRACE_SECONDS)
             ),

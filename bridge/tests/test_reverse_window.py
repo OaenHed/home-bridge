@@ -31,12 +31,21 @@ pytestmark = pytest.mark.anyio
 
 
 def a_door(clock: FakeClock, window: float = 5.0) -> DoorController:
+    """A door whose MODULE ignores a repeat for `window` seconds.
+
+    The window is set on the device, because that is whose behaviour it
+    is. The controller does not hold a copy and is not told; it asks the
+    hardware it was handed. An owner's module, a dry contact and a
+    simulator all answer that question differently and all answer it for
+    themselves.
+    """
     return DoorController(
-        device=SimulatedDoorDevice(clock=clock, travel_seconds=12.0),
+        device=SimulatedDoorDevice(
+            clock=clock, travel_seconds=12.0, repeat_window_seconds=window
+        ),
         clock=clock,
         open_seconds=12.0,
         close_seconds=11.0,
-        module_window_seconds=window,
     )
 
 
@@ -114,13 +123,14 @@ async def test_the_figure_reaches_the_caller():
 
 
 async def test_a_door_that_was_never_told_the_window_withholds_nothing():
-    """The default is "not known", and not-known greys nothing.
+    """Not-known greys nothing.
 
-    Nothing can read this setting off the module; it lives behind a
-    slider in the vendor's app. So a default is a guess, and a guess
-    here is acted on - it locks the button. The factory figure sat in
-    this position for a day and greyed a button for fifteen seconds
-    after every stop, over a module its owner had set to five.
+    A device that could not find out what its window is answers zero,
+    and zero withholds nothing. The alternative was a plausible
+    stand-in, and a plausible stand-in here is acted on all the way to
+    the screen: the factory figure sat in this position for a day and
+    greyed a button for fifteen seconds after every stop, over a module
+    its owner had set to five.
 
     This is the reverse-after-a-stop that the window exists for. With
     no window configured it is offered anyway: it may be dropped by the
@@ -130,10 +140,7 @@ async def test_a_door_that_was_never_told_the_window_withholds_nothing():
     here.
     """
     clock = FakeClock()
-    door = DoorController(
-        device=SimulatedDoorDevice(clock=clock, travel_seconds=12.0),
-        clock=clock,
-    )
+    door = a_door(clock, window=0.0)
 
     await door.press()                      # open from shut
     clock.advance(3.0)
