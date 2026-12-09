@@ -111,3 +111,33 @@ async def test_the_figure_reaches_the_caller():
 
     payload = (await door.refresh()).as_json()
     assert payload["withheldSeconds"] == pytest.approx(4.0, abs=0.1)
+
+
+async def test_a_door_that_was_never_told_the_window_withholds_nothing():
+    """The default is "not known", and not-known greys nothing.
+
+    Nothing can read this setting off the module; it lives behind a
+    slider in the vendor's app. So a default is a guess, and a guess
+    here is acted on - it locks the button. The factory figure sat in
+    this position for a day and greyed a button for fifteen seconds
+    after every stop, over a module its owner had set to five.
+
+    This is the reverse-after-a-stop that the window exists for. With
+    no window configured it is offered anyway: it may be dropped by the
+    module, which is exactly the behaviour there was before the window
+    was a concept, and is a fault with a known cause. A button that
+    locks itself on a number nobody entered is a new fault, invented
+    here.
+    """
+    clock = FakeClock()
+    door = DoorController(
+        device=SimulatedDoorDevice(clock=clock, travel_seconds=12.0),
+        clock=clock,
+    )
+
+    await door.press()                      # open from shut
+    clock.advance(3.0)
+    await door.press()                      # stop it part way
+    clock.advance(1.0)
+
+    assert (await door.refresh()).withheld_seconds == 0.0

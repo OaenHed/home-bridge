@@ -109,8 +109,27 @@ DEFAULT_CLOSE_GRACE_SECONDS = 5.0
 # can do honestly. Pretending is what it did before.
 DEFAULT_PULSE_SPACING_SECONDS = 1.5
 
-# The Meross factory setting, and the one this must agree with.
-DEFAULT_MODULE_WINDOW_SECONDS = 15.0
+# NOT KNOWN, and that is the value.
+#
+# How long a module goes on acting on the last command it was given is a
+# setting inside the module, and nothing here can read it - there is no
+# namespace that reports it, only the slider in the vendor's own app. So
+# the bridge is told, or it does not know.
+#
+# Zero means "withhold nothing", which is the only honest answer to a
+# question nobody has answered. It was 15 - the factory setting, written
+# in here as a plausible stand-in - and a plausible stand-in is worse
+# than no answer at all, because it is acted on. An owner whose module
+# was set to 5 had the button greyed for fifteen seconds after every
+# stop, on the strength of a number nobody had entered and nothing had
+# measured. The guess was indistinguishable from a fact all the way to
+# the screen.
+#
+# The cost of zero is the behaviour that was there before any of this:
+# a reverse inside the module's window is sent, dropped, and recorded as
+# a press. That is a known fault with a known cause. A button that locks
+# itself for fifteen seconds is a new one, invented here.
+DEFAULT_MODULE_WINDOW_SECONDS = 0.0
 
 
 class DoorController(GarageDoor):
@@ -130,7 +149,8 @@ class DoorController(GarageDoor):
         # as the grace: it is the bridge's tolerance of the hardware, not
         # a fact about anybody's door.
         pulse_spacing_seconds: float = DEFAULT_PULSE_SPACING_SECONDS,
-        # The owner's figure, copied from the Meross app - see
+        # The owner's figure, copied from the Meross app. Defaults to
+        # not-known rather than to the factory setting - see
         # DEFAULT_MODULE_WINDOW_SECONDS.
         module_window_seconds: float = DEFAULT_MODULE_WINDOW_SECONDS,
         offline_after_failures: int = 3,

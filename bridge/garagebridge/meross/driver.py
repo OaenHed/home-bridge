@@ -144,17 +144,22 @@ MSG100_FIELDS: FieldSet = DOOR_FIELDS.extend(
         name="module_window_seconds",
         label="Meross door duration (seconds)",
         kind=NUMBER,
-        # The factory setting, and the only default in this file that is
-        # a fact about the PRODUCT rather than about somebody's door -
-        # which is the line the travel times are on the other side of.
-        default=15,
+        # EMPTY, not the factory setting.
+        #
+        # Nothing can read this off the module, so a default here is a
+        # guess wearing the same clothes as an entered value, and it is
+        # acted on: it greys the button. 15 sat here for a day and
+        # greyed an owner's button for fifteen seconds after every stop
+        # over a module set to 5. Left blank, the bridge withholds
+        # nothing until somebody tells it the number.
+        default=0,
         required=False,
         help="Copy the 'door open/close duration' from the Meross app. "
         "The module ignores a command sent while it is still acting on "
         "the last one, which is why a door stopped part way will not "
-        "reverse immediately; this is how long that lasts. Too low and "
-        "the press is sent and silently dropped; too high and the button "
-        "stays grey longer than it needs to.",
+        "reverse immediately; this is how long that lasts. Left blank, "
+        "the press is sent anyway and may be silently dropped - which "
+        "is the behaviour without this field at all.",
     ),
     # device_mac was a field here and is gone. A Meross uuid ends with the
     # device's MAC, colons removed, so asking for it was asking somebody

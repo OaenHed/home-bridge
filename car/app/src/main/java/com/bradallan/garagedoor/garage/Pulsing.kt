@@ -101,11 +101,17 @@ class Pulsing(
             // what the wall button means: act again, on what we now
             // believe rather than on what the last press assumed.
             //
+            // Which is why it is `interrupting` and not `next`. The
+            // wall button declares no premise, and neither may this -
+            // all a running routine holds is what the door said when it
+            // set off, and at the end of a travel that is wrong. See
+            // Pulses.interrupting.
+            //
             // Our own waits are cut short first so the abandoned run
             // cannot wake up later and draw over its successor.
             abandoned.complete(Unit)
             return Pulsing(
-                canvas, opener, look, pulses, pulses.next(believed), flashMillis
+                canvas, opener, look, pulses, pulses.interrupting(believed), flashMillis
             ).interrupt()
         }
         running = true

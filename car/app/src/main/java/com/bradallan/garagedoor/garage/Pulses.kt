@@ -90,4 +90,46 @@ class Pulses(
         }
         return null
     }
+
+    /**
+     * What a press that CUTS INTO a routine already running should send.
+     *
+     * No premise, and that is the whole difference. The safety check the
+     * intent feeds exists for habit - a driver pulls up, presses the
+     * button because that is what you do when you get home, and the door
+     * comes down on somebody working under it. The press this answers is
+     * not that press. The control is mid-routine, so the door moved
+     * within the last few seconds at this person's own instruction, and
+     * they are pressing again because of what they can see it doing.
+     * That is the wall button in the garage, used by somebody looking at
+     * the door, and the wall button declares nothing.
+     *
+     * [next] would declare something, and it would be a GUESS: the only
+     * thing a running routine knows is what the door said when it set
+     * off, aged by however long it has been travelling. The guess is
+     * right for the whole of the travel and wrong at the end of it -
+     * which is exactly when somebody presses again. A door reported
+     * closing with an eleven-second estimate shut in ten and a half; the
+     * press a second later declared "stop", the bridge read the sensor,
+     * found it shut, and alarmed the owner for pressing the one button
+     * on the screen at the one moment it was safest to.
+     *
+     * The pauses still come from [next]. They are standing instructions
+     * rather than claims, so they are right regardless of what this
+     * press turns out to do, and null still means "no business pulsing"
+     * for the same reasons it always did.
+     *
+     * [door] is null when this routine has not heard back yet - a press
+     * on top of a press still in flight. Nothing has been learnt, so
+     * nothing is stripped: the premise then is the startup assumption,
+     * and that assumption IS the arriving car asking to open. Blinding
+     * it would throw away the one check that was built for a driver who
+     * is still fifty metres away and not looking at anything.
+     */
+    fun interrupting(door: DoorStatus?): Pulse? {
+        if (door == null) {
+            return next(null)
+        }
+        return next(door)?.copy(intent = null)
+    }
 }

@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -37,6 +38,10 @@ import org.junit.Test
  * The second press should have meant "stop". Only the bridge's own
  * premise check stopped that going through, and a safety net is not a
  * design.
+ *
+ * What it declares instead is now NOTHING, which came later and from
+ * the other end of the same problem: the premise check went off at a
+ * press that was right. See Pulses.interrupting.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class InterruptibleTest {
@@ -118,10 +123,12 @@ class InterruptibleTest {
             runCurrent()
 
             assertEquals("the press must reach the controller", 2, opener.asked.size)
-            assertEquals(
-                "and declare what the MOVING door offers, not what the " +
-                    "last press assumed: ${opener.asked.map { it.describe() }}",
-                "stop",
+            assertNull(
+                "and declare NOTHING - not what the last press assumed, " +
+                    "and not what the routine believes either. All it holds " +
+                    "is what the door said when it set off, and at the end " +
+                    "of a travel that is wrong. See Pulses.interrupting: " +
+                    opener.asked.joinToString { it.describe() },
                 opener.asked.last().intent
             )
 
