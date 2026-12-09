@@ -22,12 +22,16 @@ import httpx
 # needed it; it answers "which network is this bridge on", which is the
 # same question a search of that network has to start from.
 from ..adminpage import detect_lan_address
-from ..controller import DEFAULT_CLOSE_GRACE_SECONDS, DoorController
+from ..controller import (
+    DEFAULT_CLOSE_GRACE_SECONDS,
+    DEFAULT_MODULE_WINDOW_SECONDS,
+    DoorController,
+)
 from ..declared import DeviceSpec
 from ..device import Clock
 from ..drivers import DeviceDriver, Found
 from ..drivers import FetchFailed, UnknownFetch
-from ..fields import INTEGER, SECRET, Field, FieldFetch, FieldSet
+from ..fields import INTEGER, NUMBER, SECRET, Field, FieldFetch, FieldSet
 from ..garagedoor import DOOR_FIELDS, GarageDoor
 from ..iot import IoTDevice
 from .discovery import FixedHost, MacTrackedHost, NeighbourTable, provoke_arp
@@ -135,6 +139,22 @@ MSG100_FIELDS: FieldSet = DOOR_FIELDS.extend(
         required=False,
         help="0 on an MSG100 - confirmed on firmware 7.1.1. Change it "
         "only if reading the door's state fails and names this setting.",
+    ),
+    Field(
+        name="module_window_seconds",
+        label="Meross door duration (seconds)",
+        kind=NUMBER,
+        # The factory setting, and the only default in this file that is
+        # a fact about the PRODUCT rather than about somebody's door -
+        # which is the line the travel times are on the other side of.
+        default=15,
+        required=False,
+        help="Copy the 'door open/close duration' from the Meross app. "
+        "The module ignores a command sent while it is still acting on "
+        "the last one, which is why a door stopped part way will not "
+        "reverse immediately; this is how long that lasts. Too low and "
+        "the press is sent and silently dropped; too high and the button "
+        "stays grey longer than it needs to.",
     ),
     # device_mac was a field here and is gone. A Meross uuid ends with the
     # device's MAC, colons removed, so asking for it was asking somebody
@@ -416,6 +436,9 @@ class MerossDoorDriver(DeviceDriver):
             name=spec.name,
             open_seconds=float(values.get("open_seconds", 12.0)),
             close_seconds=float(values.get("close_seconds", 11.0)),
+            module_window_seconds=float(
+                values.get("module_window_seconds", DEFAULT_MODULE_WINDOW_SECONDS)
+            ),
             close_grace_seconds=float(
                 values.get("close_grace_seconds", DEFAULT_CLOSE_GRACE_SECONDS)
             ),

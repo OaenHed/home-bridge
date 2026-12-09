@@ -636,14 +636,22 @@ async def test_only_labels_and_timings_can_be_changed(client):
     An address is what the device SAID, so hand-editing it would be
     inventing hardware; a secret cannot be offered for editing without
     being shown first.
+
+    The editable set grows when something genuinely belongs to the
+    owner - module_window_seconds is the Meross app's door duration,
+    which only they can read - so the list is asserted alongside the
+    rule it exists for: everything DISCOVERED or secret stays out.
     """
     async with client as http:
         await http.post("/api/devices", headers=ADMIN, json=A_MEROSS)
         body = (await http.get("/api/devices/garage/settings",
                                headers=ADMIN)).json()
 
-    assert [f["name"] for f in body["fields"]] == [
-        "name", "open_seconds", "close_seconds"]
+    offered = [f["name"] for f in body["fields"]]
+    assert offered == [
+        "name", "open_seconds", "close_seconds", "module_window_seconds"]
+    for withheld in ("host", "device_uuid", "device_key", "channel"):
+        assert withheld not in offered, f"{withheld} is not the owner's to type"
     assert "the-secret" not in str(body)
 
 

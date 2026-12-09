@@ -225,7 +225,7 @@ class Pulsing(
         }
 
         if (!door.moving) {
-            return rest(look.showing(door), door)
+            return withheld(door) ?: rest(look.showing(door), door)
         }
 
         canvas.show(look.showing(door))
@@ -254,6 +254,36 @@ class Pulsing(
             is Reply.Refused -> failed(seen.reason)
             is Reply.Unreachable -> failed(seen.reason)
         }
+    }
+
+    /**
+     * Grey the control while a press could not possibly land.
+     *
+     * One situation only: the door is stopped part way and the next
+     * press would reverse it. That press repeats the command the
+     * module was last given, and a repeat inside the module's own door
+     * timer is dropped - not refused, not sent in error, just ignored.
+     * Pressing into that window is how a door that never moved came to
+     * be recorded as closing.
+     *
+     * So the tile says so for exactly as long as the bridge says it
+     * will last, then comes back by itself. The stop is never affected:
+     * it sends the opposite of what the module was last told, so it
+     * always lands, and a door you cannot halt would be a far worse
+     * thing than this.
+     *
+     * Returns null when nothing is being withheld, which is almost
+     * always.
+     */
+    private suspend fun withheld(door: DoorStatus): Press? {
+        if (door.withheldSeconds <= 0.0) {
+            return null
+        }
+        canvas.show(look.unavailable(door.label, pressable = false))
+        if (!pause((door.withheldSeconds * MILLIS_PER_SECOND).toLong())) {
+            return handedOver()
+        }
+        return rest(look.showing(door), door)
     }
 
     /**
@@ -302,7 +332,29 @@ class Pulsing(
      * assumption, which is the same belief a cold start holds.
      */
     private fun rest(settled: Appearance, believed: DoorStatus?): Press {
-        return resting(settled, believed, rereads = pulses.asksOnReturn)
+        // ALWAYS re-reads from here, whatever the startup setting says.
+        //
+        // That setting governs whether a FRESH control calls the bridge
+        // before anybody has touched it, and the reasoning held while
+        // the screen was showing an assumption: a read could only
+        // confirm it. By the time this runs a press has happened, so
+        // the tile is showing a BELIEF derived from a real interaction
+        // - and nothing in the world is obliged to keep it true. The
+        // wall button, the remote and another phone all move that door
+        // without telling us.
+        //
+        // The symptom, and it was not staleness. A tile read "Stopped
+        // partway" in warning yellow over a door that was closed, and
+        // that belief was WRONG WHEN IT WAS WRITTEN: the bridge had
+        // sent a command the module ignored, recorded it as a press
+        // anyway, and then applied "a press while moving means stop"
+        // to a door it only believed was moving. One unverified
+        // assumption, and everything after it inherited the error.
+        //
+        // Beliefs here are not just perishable, they can be false from
+        // birth - and the only cure for either is to look. A confident
+        // wrong answer is the one thing this screen must never give.
+        return resting(settled, believed, rereads = true)
     }
 
     private fun resting(

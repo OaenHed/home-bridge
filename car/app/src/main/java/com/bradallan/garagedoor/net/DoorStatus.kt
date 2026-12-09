@@ -36,7 +36,23 @@ data class DoorStatus(
      * moving has arrived. Without it the tile sits on "Opening..." forever
      * and then disagrees with the bridge about every press after that.
      */
-    val travelSeconds: Double = 15.0
+    val travelSeconds: Double = 15.0,
+    /**
+     * How long the next press will go on being pointless.
+     *
+     * Zero almost always. Non-zero in one situation: the door has been
+     * stopped part way and the next press would reverse it. That press
+     * repeats the command the opener's module was last given, and the
+     * module drops a repeat while it is still acting on the first one -
+     * so the press is not refused by anything, it simply does nothing.
+     *
+     * The BRIDGE decides the figure, because that is where the hardware
+     * is known, and this control greys itself for exactly that long. A
+     * button that looks pressable and quietly achieves nothing is the
+     * fault this app has paid for most often; two places guessing at the
+     * same duration would be the next one.
+     */
+    val withheldSeconds: Double = 0.0
 ) {
     val isClosed: Boolean get() = position == POSITION_CLOSED
     val isOpening: Boolean get() = position == POSITION_OPENING

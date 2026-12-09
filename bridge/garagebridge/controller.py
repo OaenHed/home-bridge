@@ -68,13 +68,25 @@ MIN_TRAVEL_SECONDS = 1.0
 # IS on file falls back to the same number this class would have used.
 DEFAULT_CLOSE_GRACE_SECONDS = 5.0
 
-# How long a pulse needs to itself before the next one means anything.
+# How long the MSG100 goes on acting on the state it was last given.
 #
-# An opener's logic board ignores a trigger arriving on the heels of the
-# last one - a reversal straight after a stop especially, where the motor
-# has not finished giving up yet. The bridge cannot see that happen: a
-# pulse is fire-and-forget and the only feedback is a reed switch that
-# says shut or not-shut, much later.
+# Not the opener. That was the original guess and the wall button
+# disproves it: from the wall the same door stops and reverses
+# immediately. It is the module, which takes a state rather than a
+# button press, fires the relay only when that state CHANGES, and holds
+# what it was last told for the length of its own "door open/close
+# duration" - a setting in the Meross app, in steps of five, shipped at
+# fifteen.
+#
+# This matters in exactly one place: a door stopped part way, where the
+# next press would repeat the command that stopped it. That repeat is
+# dropped - not refused by the opener, not sent in error, just ignored -
+# and the bridge cannot see it happen, because the only feedback is a
+# reed switch that says shut or not-shut, much later.
+#
+# THIS FIGURE MUST MATCH THE MEROSS APP. Too low and the bridge sends
+# into the window again; too high and it withholds a reverse that would
+# have worked.
 #
 # So a pulse sent inside that window is worse than no pulse at all. It is
 # assumed to have landed (see _apply_expected_effect), and the door then
@@ -89,6 +101,9 @@ DEFAULT_CLOSE_GRACE_SECONDS = 5.0
 # the window is REFUSED and says so, which is the one thing the bridge
 # can do honestly. Pretending is what it did before.
 DEFAULT_PULSE_SPACING_SECONDS = 1.5
+
+# The Meross factory setting, and the one this must agree with.
+DEFAULT_MODULE_WINDOW_SECONDS = 15.0
 
 
 class DoorController(GarageDoor):
@@ -108,6 +123,9 @@ class DoorController(GarageDoor):
         # as the grace: it is the bridge's tolerance of the hardware, not
         # a fact about anybody's door.
         pulse_spacing_seconds: float = DEFAULT_PULSE_SPACING_SECONDS,
+        # The owner's figure, copied from the Meross app - see
+        # DEFAULT_MODULE_WINDOW_SECONDS.
+        module_window_seconds: float = DEFAULT_MODULE_WINDOW_SECONDS,
         offline_after_failures: int = 3,
         # Two minutes, not thirty seconds. The offer has to survive
         # somebody reading a warning, deciding, and reaching for the
@@ -124,6 +142,10 @@ class DoorController(GarageDoor):
         self._close_seconds = close_seconds
         self._close_grace_seconds = close_grace_seconds
         self._pulse_spacing_seconds = pulse_spacing_seconds
+        self._module_window_seconds = module_window_seconds
+        # What the module was last told, and when.
+        self._last_relay: DoorPosition | None = None
+        self._last_relay_at = 0.0
         self._offline_after_failures = offline_after_failures
         self._confirm_window = confirm_window_seconds
         self._log = logger or logging.getLogger(__name__)
@@ -217,7 +239,41 @@ class DoorController(GarageDoor):
             seconds_in_position=self._clock.monotonic() - self._position_since,
             close_failed=self._close_failed,
             travel_seconds=self._applicable_travel(),
+            withheld_seconds=self._withheld_for(),
         )
+
+    def _relay_target(self) -> DoorPosition:
+        """The value a press would put on the wire, right now.
+
+        ALWAYS the opposite of the sensor, deliberately and every time.
+        It is how a device with a position API is made to behave like a
+        button: the module fires its relay when the state it is given
+        differs from what it believes, and the reed switch is what it
+        believes once it has settled.
+
+        One method rather than the expression written wherever it is
+        needed. It was in two places for about an hour - the press and
+        the figure telling a client when the next press could land - and
+        two copies of this particular rule are how a door gets sent a
+        command nobody can predict. The whole of the last two days was
+        one of them being wrong.
+        """
+        return DoorPosition.OPEN if self._sensor_closed else DoorPosition.CLOSED
+
+    def _withheld_for(self) -> float:
+        """How long until the next press could actually do something.
+
+        Zero unless the press that is coming would repeat the command
+        the module is still acting on - which is the reverse after a
+        stop, and nothing else. A stop itself always lands: it is the
+        opposite of what was last sent.
+        """
+        if self._last_relay is None:
+            return 0.0
+        if self._relay_target() is not self._last_relay:
+            return 0.0
+        left = self._module_window_seconds - (self._clock.monotonic() - self._last_relay_at)
+        return max(0.0, left)
 
     def _applicable_travel(self) -> float:
         """How long the current movement has LEFT, for whoever is watching.
@@ -539,7 +595,7 @@ class DoorController(GarageDoor):
             # This ALWAYS contradicts the sensor, deliberately and every
             # time. It is how a device with a position API is made to
             # behave like a button.
-            relay_target = DoorPosition.OPEN if self._sensor_closed else DoorPosition.CLOSED
+            relay_target = self._relay_target()
             try:
                 await self._device.request(relay_target)
             except DeviceUnreachable as error:
@@ -547,6 +603,13 @@ class DoorController(GarageDoor):
                 self._online = False
                 self._move_to(DoorPosition.UNKNOWN, Direction.NONE)
                 return PressOutcome(PressResult.OFFLINE, self.status)
+
+            # Remembered only once it is on the wire. A command that
+            # never reached the module cannot be the one it is acting
+            # on, and treating it as such would withhold the next press
+            # for nothing.
+            self._last_relay = relay_target
+            self._last_relay_at = now
 
             self._close_failed = False
             self._apply_expected_effect()

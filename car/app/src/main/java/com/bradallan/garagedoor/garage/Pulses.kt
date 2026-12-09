@@ -31,21 +31,16 @@ class Pulses(
     private val guardSeconds: Double = 2.0
 ) {
 
-    /**
-     * Whether this door re-reads when the app comes back.
-     *
-     * The same decision as [assumeClosed], read the other way round: an
-     * install that chose to assume rather than ask on startup did so to
-     * avoid calling an unreliable radio for an answer nobody asked for,
-     * and it would be odd for that install to start calling on every
-     * resume instead.
-     *
-     * A FAILURE is exempt and refreshes either way - see Pulsing - which
-     * is the whole point of the mechanism. This only governs the
-     * ordinary resting case.
-     */
-    val asksOnReturn: Boolean
-        get() = !assumeClosed
+    // asksOnReturn is gone, and deliberately.
+    //
+    // It said a door that assumes at startup should also stay silent on
+    // return, which was sound while the screen held an assumption a
+    // read could only confirm. After a press the screen holds a BELIEF,
+    // and the wall button, the remote and another phone all move that
+    // door without telling us. Worse, a belief can be wrong the moment
+    // it is formed: a bridge that records a press the hardware ignored
+    // will reason confidently from it. A rested control now always
+    // re-reads; see Pulsing.rest.
 
     /**
      * What the next press should send, or null when this control has no

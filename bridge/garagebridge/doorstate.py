@@ -151,6 +151,19 @@ class DoorStatus:
     # while opening, the close time while closing. One number because a
     # caller only ever needs the one that applies now.
     travel_seconds: float = 12.0
+    # How long before a press that cannot land becomes one that can.
+    #
+    # Zero almost always, and non-zero in exactly one situation: the
+    # door has been stopped part way and the next press would reverse
+    # it. That press repeats the command the module was last given, and
+    # a repeat inside the module's own door timer does nothing at all -
+    # it is not sent, not refused by the opener, just dropped.
+    #
+    # Sent to callers so a control can grey itself for precisely as long
+    # as the bridge will refuse it. A button that looks pressable and
+    # quietly achieves nothing is the fault this project has paid for
+    # most often, and the cure is that one place knows the number.
+    withheld_seconds: float = 0.0
 
     @property
     def can_press(self) -> bool:
@@ -201,4 +214,5 @@ class DoorStatus:
             "closeFailed": self.close_failed,
             "secondsInPosition": round(self.seconds_in_position, 1),
             "travelSeconds": round(self.travel_seconds, 1),
+            "withheldSeconds": round(self.withheld_seconds, 1),
         }
