@@ -136,16 +136,17 @@ class MerossLanDoorDevice(DoorDevice):
 
     @property
     def repeat_window_seconds(self) -> float:
-        """The module's own door timer, as the module reported it.
+        """How long the module says it acts on a command, as IT reports it.
 
-        See DoorDevice.repeat_window_seconds for what the number means
-        and why zero is a real answer rather than a missing one.
+        The "door open/close duration" slider in the Meross app, read
+        from the module that holds it rather than typed in by its owner.
 
-        Read from the hardware that holds it, which is the only place it
-        exists. It was a field on the Add-a-door form for a day: the
-        owner read the slider in the Meross app and typed the number in
-        here, which is one fact in two places with nothing obliging them
-        to agree. The slider is the fact. This asks it.
+        INFORMATION, not a rule. It was briefly used to predict when a
+        repeated command would start working again, and the real door
+        disproved that: five seconds elapsed, the module reported five,
+        and the repeat was still dropped. So it is reported and logged
+        and nothing is decided on it. Two theories about this number
+        have now been wrong; a third would need evidence first.
         """
         return self._repeat_window
 

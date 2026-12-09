@@ -98,13 +98,6 @@ class NextPress:
     heading: Direction | None
     #: The value that makes the relay fire. See `decide`.
     relay: DoorPosition
-    #: How long this press stays pointless. Zero almost always.
-    withheld_seconds: float = 0.0
-
-    @property
-    def lands(self) -> bool:
-        """Whether sending it now would do anything at all."""
-        return self.withheld_seconds <= 0.0
 
     @classmethod
     def decide(
@@ -114,52 +107,76 @@ class NextPress:
         direction: Direction,
         sensor_closed: bool,
         last_relay: DoorPosition | None = None,
-        since_last_relay: float | None = None,
-        module_window_seconds: float = 0.0,
     ) -> "NextPress":
         """Work out everything that follows from pressing, once.
 
-        THE RELAY VALUE is always the opposite of the sensor. That is how
-        a device with a position API is made to behave like a button: the
-        module fires its relay when the state it is given differs from
-        what it believes, and the reed switch is what it believes once it
-        has settled. It is not a request about the door - which way the
-        door goes is the opener's decision, from its single button, as it
-        always was.
+        THE RELAY VALUE IS NOT A REQUEST ABOUT THE DOOR. The module has
+        no "press the button"; it takes a state, and it throws the relay
+        when that state differs from what it currently believes. Which
+        way the door then travels is the opener's own decision, from its
+        single button, exactly as it is from the wall. So the only
+        question here is: what value disagrees with what the module
+        believes right now?
 
-        WHETHER IT LANDS is the same rule looked at from the other side.
-        The module goes on acting on what it was last told for the length
-        of its own door timer, so a press whose value repeats that is
-        dropped - not refused, not sent in error, just ignored. The
-        bridge cannot see it happen, because the only feedback is a reed
-        switch reporting shut or not-shut much later, so it would
-        otherwise be recorded as a press over a door standing still.
+        IT BELIEVES TWO DIFFERENT THINGS, and the door says which.
 
-        THE ASYMMETRY IS REAL AND WORTH SAYING OUT LOUD. Stopping a
-        RISING door lands: the last command was "open" and the stop sends
-        "closed". Stopping a FALLING door does not: the last command was
-        already "closed" and so is the stop. Reversing after a stop has
-        the same shape. Nothing here can fix that - it is the module, and
-        a dry contact would not have the problem - but saying so lets a
-        control grey itself honestly instead of pretending.
+        A MOVING DOOR is moving because of a command we sent seconds
+        ago, so the module is certainly still acting on it. What
+        disagrees is the opposite of THAT - of the last thing we sent.
+        Sending the opposite of the sensor instead is what made a stop
+        impossible: a closing door reads not-closed, so the stop went
+        out as "closed", which is precisely what the module was already
+        holding. The relay never fired. The door ran to the floor while
+        the screen said "Stopped partway".
+
+        A DOOR AT REST has let the module settle back onto its reed
+        switch, and the opposite of the SENSOR is what disagrees. That
+        is the rule that has always worked for opening a shut door and
+        closing an open one, and it has to stay: once the module is back
+        on the switch, "the opposite of what I last sent" can be exactly
+        what it already believes, and fires nothing.
+
+        NO TIMER, and that is deliberate. An earlier version of this
+        chose between the two rules with a stopwatch - how long since we
+        last spoke, against a window - and the window was a guess twice
+        over. The second guess came from the module itself, its reported
+        door duration, and the real door disproved it: five seconds had
+        passed and the repeat was still dropped. The door's own position
+        answers the same question without a number in it, because a door
+        that is moving is a door the module has not finished with.
+
+        WHAT THIS STILL CANNOT FIX, said plainly. A door at REST whose
+        last command already contradicted the sensor - the reverse after
+        a stop - has no value left that is known to disagree with
+        anything. Both rules point at the same payload. It is sent, and
+        it does nothing until the module loses interest in the first.
+        Nothing here can see that happen.
+
+        It is still BELIEVED, and that is a deliberate choice about
+        which way to be wrong. Believing a press that did nothing leaves
+        a wrong label on a door standing still, and the next read
+        corrects it. DISbelieving a press that did land leaves "Stopped
+        partway" on screen over a door that is moving - and that is the
+        error that puts somebody underneath it. Only the first is
+        survivable, so that is the one this errs towards.
+
+        The dangerous claim - that a MOVING door has halted - is sound
+        by construction now. A stop contradicts the last command, so the
+        relay fires.
         """
         action, becomes, heading = cls._outcome(position, direction)
-        relay = DoorPosition.OPEN if sensor_closed else DoorPosition.CLOSED
 
-        withheld = 0.0
-        if (
-            last_relay is relay
-            and since_last_relay is not None
-            and since_last_relay < module_window_seconds
-        ):
-            withheld = module_window_seconds - since_last_relay
+        if position.is_moving and last_relay is not None:
+            relay = (
+                DoorPosition.CLOSED
+                if last_relay is DoorPosition.OPEN
+                else DoorPosition.OPEN
+            )
+        else:
+            relay = DoorPosition.OPEN if sensor_closed else DoorPosition.CLOSED
 
         return cls(
-            action=action,
-            becomes=becomes,
-            heading=heading,
-            relay=relay,
-            withheld_seconds=max(0.0, withheld),
+            action=action, becomes=becomes, heading=heading, relay=relay
         )
 
     @staticmethod
@@ -283,19 +300,6 @@ class DoorStatus:
     # while opening, the close time while closing. One number because a
     # caller only ever needs the one that applies now.
     travel_seconds: float = 12.0
-    # How long before a press that cannot land becomes one that can.
-    #
-    # Zero almost always, and non-zero in exactly one situation: the
-    # door has been stopped part way and the next press would reverse
-    # it. That press repeats the command the module was last given, and
-    # a repeat inside the module's own door timer does nothing at all -
-    # it is not sent, not refused by the opener, just dropped.
-    #
-    # Sent to callers so a control can grey itself for precisely as long
-    # as the bridge will refuse it. A button that looks pressable and
-    # quietly achieves nothing is the fault this project has paid for
-    # most often, and the cure is that one place knows the number.
-    withheld_seconds: float = 0.0
 
     @property
     def can_press(self) -> bool:
@@ -346,5 +350,4 @@ class DoorStatus:
             "closeFailed": self.close_failed,
             "secondsInPosition": round(self.seconds_in_position, 1),
             "travelSeconds": round(self.travel_seconds, 1),
-            "withheldSeconds": round(self.withheld_seconds, 1),
         }

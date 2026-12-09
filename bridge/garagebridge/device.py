@@ -50,34 +50,6 @@ class DoorDevice(abc.ABC):
         sensor; see DoorController.press.
         """
 
-    @property
-    def repeat_window_seconds(self) -> float:
-        """How long this device ignores a repeat of what it was last told.
-
-        A fact about the HARDWARE, which is why it is asked of the
-        hardware. The MSG100 takes a state rather than a pulse and fires
-        its relay only when that state changes, and it goes on treating
-        the last state it was given as current for the length of its own
-        door timer - so a second command saying the same thing inside
-        that window is dropped. Not refused, not sent in error: ignored,
-        invisibly, because the only feedback is a reed switch reporting
-        shut or not-shut much later.
-
-        Zero is the right answer for anything without that problem, and
-        for anything that has not been able to find out. A dry contact
-        has no such window at all; a module that has not been asked yet,
-        or that declined to say, has none that anybody knows about.
-
-        Zero means WITHHOLD NOTHING - the press goes out and may be
-        dropped, which is what happened before any of this was modelled.
-        It is deliberately not a stand-in figure. A plausible guess here
-        is worse than no answer, because it is acted on all the way to
-        the screen: the factory setting lived in this position for a day
-        and greyed an owner's button for fifteen seconds after every
-        stop, over a module they had set to five.
-        """
-        return 0.0
-
     async def probe(self) -> ProbeResult:
         """Whether this piece of hardware is there, asked now.
 

@@ -61,15 +61,25 @@ class SimulatedDoorDevice(DoorDevice):
         # several simulated doors can show a client more than one tile
         # state at once, without anything having to be pressed first.
         starts_open: bool = False,
-        # The module quirk, off by default. A simulated door is a fake
-        # OPENER with a fake relay on it, and a relay has no such window
-        # - so a test that wants to reproduce what a Meross does to a
-        # reverse asks for it by name. See DoorDevice.repeat_window_seconds.
-        repeat_window_seconds: float = 0.0,
+        # How long this fake module holds what it was last told before
+        # settling back onto its reed switch. See request.
+        #
+        # UNKNOWN, and bounded rather than measured. The real module
+        # dropped a repeat at 5.1 seconds and acted on one at 28, and
+        # its own reported "door duration" of 5 governed neither. This
+        # figure sits between the two so that both observed behaviours
+        # are reachable from a test; nothing depends on it being right,
+        # because nothing in the bridge predicts from it.
+        repeat_window_seconds: float = 20.0,
     ) -> None:
         self._clock = clock
         self._travel_seconds = travel_seconds
         self._repeat_window = repeat_window_seconds
+        # What the module is holding, and when it was told. See request:
+        # this, not the reed switch, is what a command has to differ
+        # from while it is fresh.
+        self._last_told: DoorPosition | None = None
+        self._last_told_at = clock.monotonic()
         # Far enough back that the first press is never swallowed. A
         # simulated door that ignored its own first pulse would be
         # reproducing a fault nobody has.
@@ -84,10 +94,25 @@ class SimulatedDoorDevice(DoorDevice):
         self.obstruct_next_close = False
         self._obstructing = False
 
-    @property
-    def repeat_window_seconds(self) -> float:
-        """Whatever this simulated module was told to pretend. Usually none."""
-        return self._repeat_window
+    def _held(self) -> DoorPosition:
+        """What this module currently believes the door should be.
+
+        The command it was last given while that is still fresh, and
+        the reed switch once it is not. Both halves come from the real
+        device: a stop repeated into a closing door did nothing, and
+        the identical command half a minute later worked.
+        """
+        fresh = (
+            self._last_told is not None
+            and self._clock.monotonic() - self._last_told_at < self._repeat_window
+        )
+        if fresh:
+            return self._last_told
+        return (
+            DoorPosition.CLOSED
+            if self._travel <= CLOSED_ENOUGH
+            else DoorPosition.OPEN
+        )
 
     # -- inspection helpers, for tests only ------------------------------
 
@@ -212,16 +237,30 @@ class SimulatedDoorDevice(DoorDevice):
         return SensorReading(fully_closed=self._travel <= CLOSED_ENOUGH)
 
     async def request(self, target: DoorPosition) -> None:
-        """Fires the relay only when the intent disagrees with the sensor."""
-        self._advance()
-        sensor_closed = self._travel <= CLOSED_ENOUGH
+        """Fires the relay when the state it is given CHANGES.
 
-        if target is DoorPosition.OPEN and sensor_closed:
+        Written from what the real module did, which is not what this
+        used to say. It used to compare the intent against the reed
+        switch alone, and that is right only for a door at rest. A
+        closing door reads not-closed, so "closed" looks like a change
+        to a sensor-only model and fires - while the real module, still
+        holding the "closed" it was given a moment ago, did nothing and
+        let the door run to the floor.
+
+        So what it compares against is what it was last told, for as
+        long as that is fresh, and the reed switch once it has settled.
+        A repeat inside that does nothing - silently, which is the
+        whole difficulty: nothing observable says the press was ignored.
+        """
+        self._advance()
+        held = self._held()
+        self._last_told = target
+        self._last_told_at = self._clock.monotonic()
+        if target is not held:
             self._pulse()
-        elif target is DoorPosition.CLOSED and not sensor_closed:
-            self._pulse()
-        # Otherwise the firmware believes the door is already there and does
-        # nothing. Not an error - just silence.
+        # Otherwise the module is already holding exactly that and has
+        # nothing to do. Not an error - just silence, which is the whole
+        # difficulty: nothing observable says the press did nothing.
 
 
 class SimulatedDoor(DoorController):

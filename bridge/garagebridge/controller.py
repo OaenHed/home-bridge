@@ -227,7 +227,6 @@ class DoorController(GarageDoor):
             seconds_in_position=self._clock.monotonic() - self._position_since,
             close_failed=self._close_failed,
             travel_seconds=self._applicable_travel(),
-            withheld_seconds=press.withheld_seconds,
         )
 
     def _next_press(self) -> NextPress:
@@ -241,19 +240,14 @@ class DoorController(GarageDoor):
         A week went into one of them being wrong.
 
         Fresh each time rather than cached: it depends on the sensor and
-        on the clock, and a stale copy of this particular answer is the
-        exact failure it exists to prevent.
+        on what the module was last told, and a stale copy of this
+        particular answer is the exact failure it exists to prevent.
         """
-        since = None
-        if self._last_relay is not None:
-            since = self._clock.monotonic() - self._last_relay_at
         return NextPress.decide(
             position=self._position,
             direction=self._direction,
             sensor_closed=self._sensor_closed,
             last_relay=self._last_relay,
-            since_last_relay=since,
-            module_window_seconds=self._device.repeat_window_seconds,
         )
 
     def _applicable_travel(self) -> float:

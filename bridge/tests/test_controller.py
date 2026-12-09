@@ -12,6 +12,10 @@ from garagebridge.simulated import SimulatedDoorDevice
 
 TRAVEL = 15.0
 GRACE = 5.0
+# Long enough that the simulated module has settled back onto its reed
+# switch and will act on a command it has already been given. See
+# SimulatedDoorDevice.request.
+WINDOW = 25.0
 
 
 def build(device: DoorDevice, clock: FakeClock) -> DoorController:
@@ -124,8 +128,27 @@ async def test_a_stopped_door_reverses_on_the_next_press(door, clock):
     clock.advance(SPACING)
     outcome = await controller.press()
 
+    # The press is issued and the bridge believes it, because believing
+    # it is the survivable way to be wrong here - see NextPress.decide.
+    assert outcome.result is PressResult.PRESSED
     assert outcome.status.position is DoorPosition.CLOSING
-    assert door.is_moving is True
+
+    # THE DOOR HAS NOT MOVED, and that is the real hardware, not a
+    # shortcoming of the fake. This press repeats the command that
+    # stopped the door - both send "closed", because the sensor reads
+    # not-closed either way - and the module is still holding the first.
+    # It acts on it once it has settled back onto its reed switch, which
+    # on the real device took somewhere under half a minute.
+    #
+    # Nothing in the bridge can see this happen. The only feedback is a
+    # switch reporting shut or not-shut, much later. A dry contact
+    # across the opener's button terminals would not have the problem at
+    # all, and that remains the only real fix.
+    assert door.is_moving is False
+
+    clock.advance(WINDOW)
+    await controller.press()
+    assert door.is_moving is True, "once it has settled, the same press lands"
 
 
 async def test_a_full_cycle_lands_back_on_closed(door, clock):

@@ -231,7 +231,7 @@ class Pulsing(
         }
 
         if (!door.moving) {
-            return withheld(door) ?: rest(look.showing(door), door)
+            return rest(look.showing(door), door)
         }
 
         canvas.show(look.showing(door))
@@ -260,36 +260,6 @@ class Pulsing(
             is Reply.Refused -> failed(seen.reason)
             is Reply.Unreachable -> failed(seen.reason)
         }
-    }
-
-    /**
-     * Grey the control while a press could not possibly land.
-     *
-     * One situation only: the door is stopped part way and the next
-     * press would reverse it. That press repeats the command the
-     * module was last given, and a repeat inside the module's own door
-     * timer is dropped - not refused, not sent in error, just ignored.
-     * Pressing into that window is how a door that never moved came to
-     * be recorded as closing.
-     *
-     * So the tile says so for exactly as long as the bridge says it
-     * will last, then comes back by itself. The stop is never affected:
-     * it sends the opposite of what the module was last told, so it
-     * always lands, and a door you cannot halt would be a far worse
-     * thing than this.
-     *
-     * Returns null when nothing is being withheld, which is almost
-     * always.
-     */
-    private suspend fun withheld(door: DoorStatus): Press? {
-        if (door.withheldSeconds <= 0.0) {
-            return null
-        }
-        canvas.show(look.unavailable(door.label, pressable = false))
-        if (!pause((door.withheldSeconds * MILLIS_PER_SECOND).toLong())) {
-            return handedOver()
-        }
-        return rest(look.showing(door), door)
     }
 
     /**
