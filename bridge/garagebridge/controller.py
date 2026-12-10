@@ -60,8 +60,8 @@ from .doorstate import (
     DoorStatus,
     Interruption,
     NextAction,
-    NextPress,
 )
+from .presses import DoorPress, press_for
 
 
 # A door caught a hair from the end would otherwise be called arrived
@@ -131,8 +131,6 @@ class DoorController(GarageDoor):
         self._close_grace_seconds = close_grace_seconds
         self._pulse_spacing_seconds = pulse_spacing_seconds
         # What the module was last told, and when.
-        self._last_relay: DoorPosition | None = None
-        self._last_relay_at = 0.0
         self._offline_after_failures = offline_after_failures
         self._confirm_window = confirm_window_seconds
         self._log = logger or logging.getLogger(__name__)
@@ -229,7 +227,7 @@ class DoorController(GarageDoor):
             travel_seconds=self._applicable_travel(),
         )
 
-    def _next_press(self) -> NextPress:
+    def _next_press(self) -> DoorPress:
         """Everything that follows from the next press, decided once.
 
         The ONLY place this controller works out what a press means.
@@ -243,11 +241,10 @@ class DoorController(GarageDoor):
         on what the module was last told, and a stale copy of this
         particular answer is the exact failure it exists to prevent.
         """
-        return NextPress.decide(
+        return press_for(
             position=self._position,
             direction=self._direction,
             sensor_closed=self._sensor_closed,
-            last_relay=self._last_relay,
         )
 
     def _applicable_travel(self) -> float:
@@ -543,29 +540,25 @@ class DoorController(GarageDoor):
             self._hold_until = 0.0
             self._held_interruption = None
 
-            # Decided ONCE, here, and then carried out. What goes on
-            # the wire, what the door will do and what to believe
-            # afterwards all come from this one object - see NextPress.
-            # They were separate derivations until they disagreed.
+            # One object per door state, and it carries itself out.
+            # What the opener will do, what to believe afterwards and
+            # what goes on the wire all come from it - and how MANY
+            # commands that takes is its own business. A door on its way
+            # down needs two; a shut door must send only one. See
+            # presses.py.
             #
             # Note what it is NOT: the caller's intent. That is a
             # different thing entirely and must not be confused with it.
             # See the module docstring.
             press = self._next_press()
+            sensor_was_closed = self._sensor_closed
             try:
-                await self._device.request(press.relay)
+                await press.send(self._device)
             except DeviceUnreachable as error:
                 self._log.warning("press failed: %s", error)
                 self._online = False
                 self._move_to(DoorPosition.UNKNOWN, Direction.NONE)
                 return PressOutcome(PressResult.OFFLINE, self.status)
-
-            # Remembered only once it is on the wire. A command that
-            # never reached the module cannot be the one it is acting
-            # on, and treating it as such would withhold the next press
-            # for nothing.
-            self._last_relay = press.relay
-            self._last_relay_at = now
 
             self._close_failed = False
             self._apply_expected_effect(press)
@@ -582,12 +575,12 @@ class DoorController(GarageDoor):
             #                 the next one. The caller's number, honoured
             #                 as given
             #
-            # press.relay is OPEN only when the sensor read closed, so
-            # that second case is exactly "a pulse that started the door
-            # off the floor" and nothing else.
+            # A door is only lifted off the floor by the press that
+            # opens a SHUT one, which is the single-command form and the
+            # only press that becomes OPENING from CLOSED.
             self._held_interruption = None
             settle = self._pulse_spacing_seconds
-            if press.relay is DoorPosition.OPEN and open_guard_seconds > settle:
+            if press.becomes is DoorPosition.OPENING and sensor_was_closed                     and open_guard_seconds > settle:
                 settle = open_guard_seconds
                 self._log.info("opening - guarded for %.1fs", open_guard_seconds)
             self._hold_until = now + settle
@@ -674,7 +667,7 @@ class DoorController(GarageDoor):
             DoorPosition.UNKNOWN: "Position unknown",
         }[self._position]
 
-    def _apply_expected_effect(self, press: NextPress) -> None:
+    def _apply_expected_effect(self, press: DoorPress) -> None:
         """Believe what that pulse did, to be corrected later by the sensor.
 
         It applies what the press already decided rather than deciding

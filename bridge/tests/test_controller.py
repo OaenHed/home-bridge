@@ -128,27 +128,14 @@ async def test_a_stopped_door_reverses_on_the_next_press(door, clock):
     clock.advance(SPACING)
     outcome = await controller.press()
 
-    # The press is issued and the bridge believes it, because believing
-    # it is the survivable way to be wrong here - see NextPress.decide.
+    # AND IT MOVES, without waiting half a minute for the module to
+    # forget. The press that reverses a stopped door used to be dead on
+    # arrival - "closed" repeats the command that stopped it, and "open"
+    # matches the switch - so it sends the dead one first and the live
+    # one behind it. See ReversesAStoppedDoor.
     assert outcome.result is PressResult.PRESSED
     assert outcome.status.position is DoorPosition.CLOSING
-
-    # THE DOOR HAS NOT MOVED, and that is the real hardware, not a
-    # shortcoming of the fake. This press repeats the command that
-    # stopped the door - both send "closed", because the sensor reads
-    # not-closed either way - and the module is still holding the first.
-    # It acts on it once it has settled back onto its reed switch, which
-    # on the real device took somewhere under half a minute.
-    #
-    # Nothing in the bridge can see this happen. The only feedback is a
-    # switch reporting shut or not-shut, much later. A dry contact
-    # across the opener's button terminals would not have the problem at
-    # all, and that remains the only real fix.
-    assert door.is_moving is False
-
-    clock.advance(WINDOW)
-    await controller.press()
-    assert door.is_moving is True, "once it has settled, the same press lands"
+    assert door.is_moving is True
 
 
 async def test_a_full_cycle_lands_back_on_closed(door, clock):
@@ -214,16 +201,27 @@ class RecordingDevice(DoorDevice):
         self.intents.append(target)
 
 
-async def test_intent_contradicts_the_sensor_so_the_relay_always_fires(clock):
+async def test_a_shut_door_is_sent_one_command_and_a_not_shut_door_two(clock):
+    """What actually goes on the wire, per state. See presses.py.
+
+    A shut door takes "open" alone: against a shut switch that is the
+    command that fires, and anything after it would pulse the opener a
+    second time and stop the door it had just started.
+
+    Anything NOT shut takes the pair. "Open" cannot move it - the switch
+    already reads not-closed - but it becomes the last thing the module
+    was told, which is what frees the "closed" behind it. Without that
+    first command a door on its way down cannot be stopped at all: both
+    values are already spent, one by the switch and one by the command
+    that started it.
+    """
     closed = RecordingDevice(fully_closed=True)
     await build(closed, clock).press()
     assert closed.intents == [DoorPosition.OPEN]
 
     not_closed = RecordingDevice(fully_closed=False)
     await build(not_closed, clock).press()
-    # "close" is the only intent the firmware will act on here - including
-    # when what we actually want is a stop.
-    assert not_closed.intents == [DoorPosition.CLOSED]
+    assert not_closed.intents == [DoorPosition.OPEN, DoorPosition.CLOSED]
 
 
 # -- honesty about what we cannot know ------------------------------------

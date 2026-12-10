@@ -94,26 +94,6 @@ class SimulatedDoorDevice(DoorDevice):
         self.obstruct_next_close = False
         self._obstructing = False
 
-    def _held(self) -> DoorPosition:
-        """What this module currently believes the door should be.
-
-        The command it was last given while that is still fresh, and
-        the reed switch once it is not. Both halves come from the real
-        device: a stop repeated into a closing door did nothing, and
-        the identical command half a minute later worked.
-        """
-        fresh = (
-            self._last_told is not None
-            and self._clock.monotonic() - self._last_told_at < self._repeat_window
-        )
-        if fresh:
-            return self._last_told
-        return (
-            DoorPosition.CLOSED
-            if self._travel <= CLOSED_ENOUGH
-            else DoorPosition.OPEN
-        )
-
     # -- inspection helpers, for tests only ------------------------------
 
     @property
@@ -237,30 +217,54 @@ class SimulatedDoorDevice(DoorDevice):
         return SensorReading(fully_closed=self._travel <= CLOSED_ENOUGH)
 
     async def request(self, target: DoorPosition) -> None:
-        """Fires the relay when the state it is given CHANGES.
+        """Fires the relay only when the state is new on BOTH counts.
 
-        Written from what the real module did, which is not what this
-        used to say. It used to compare the intent against the reed
-        switch alone, and that is right only for a door at rest. A
-        closing door reads not-closed, so "closed" looks like a change
-        to a sensor-only model and fires - while the real module, still
-        holding the "closed" it was given a moment ago, did nothing and
-        let the door run to the floor.
+        Two things make a state old to this module, and a command has to
+        be new to both of them or nothing happens:
 
-        So what it compares against is what it was last told, for as
-        long as that is fresh, and the reed switch once it has settled.
-        A repeat inside that does nothing - silently, which is the
-        whole difficulty: nothing observable says the press was ignored.
+            the reed switch   "be open" does nothing while the switch
+                              reads not-closed, and "be closed" does
+                              nothing while it reads closed
+            the last command  a repeat of what it was last told does
+                              nothing, until it forgets
+
+        Both halves were established at the real door, and the second
+        was learnt the expensive way. This used to compare against the
+        switch alone, which is right for a door at rest and wrong for a
+        door in motion: a closing door reads not-closed, so "closed"
+        looked like a change and fired here, while the real module -
+        still holding the "closed" it had been given seconds earlier -
+        did nothing and let the door run to the floor.
+
+        A door on its way down is caught by both at once, which is why
+        no single command can stop one. See presses.py for the way out.
         """
         self._advance()
-        held = self._held()
+        settled = (
+            DoorPosition.CLOSED
+            if self._travel <= CLOSED_ENOUGH
+            else DoorPosition.OPEN
+        )
+        fires = target is not settled and target is not self._remembered()
+
+        # Remembered whether or not it fired. A command the module
+        # ignored is still the last thing it was told, and that is the
+        # whole of what makes the two-command form work.
         self._last_told = target
         self._last_told_at = self._clock.monotonic()
-        if target is not held:
+
+        if fires:
             self._pulse()
-        # Otherwise the module is already holding exactly that and has
-        # nothing to do. Not an error - just silence, which is the whole
-        # difficulty: nothing observable says the press did nothing.
+        # Otherwise: silence. Nothing observable says the press did
+        # nothing, which is the entire difficulty with this device.
+
+    def _remembered(self) -> DoorPosition | None:
+        """The last command, while it is still fresh enough to matter."""
+        if self._last_told is None:
+            return None
+        if self._clock.monotonic() - self._last_told_at >= self._repeat_window:
+            return None
+        return self._last_told
 
 
 class SimulatedDoor(DoorController):
