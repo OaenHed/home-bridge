@@ -16,15 +16,15 @@ from conftest import FakeClock
 
 from garagebridge.activity import ActivityLog
 from garagebridge.api import create_app
-from garagebridge.auth import TokenAuthenticator
 from garagebridge.catalogue import Catalogue
 from garagebridge.declared import DeclaredDevices, DeviceSpec
 from garagebridge.drivers import DeviceTypes
-from garagebridge.enrolment import EnrolmentPolicy
+from garagebridge.enrolment_policy import EnrolmentPolicy
 from garagebridge.external_address import ExternalAddress
-from garagebridge.meross.driver import MerossDoorDriver
+from garagebridge.meross.meross_door_driver import MerossDoorDriver
 from garagebridge.phrase import EnrolmentPhrase
 from garagebridge.simulated import SimulatedDoorDriver
+from garagebridge.token_authenticator import TokenAuthenticator
 from garagebridge.tokens import TokenStore
 
 TOKEN = "a-token-long-enough-to-be-real"
@@ -254,7 +254,7 @@ def test_a_grace_period_on_file_is_still_honoured(clock):
     a stored setting is how travel_seconds sat in a config file doing
     nothing for weeks.
     """
-    from garagebridge.controller import DEFAULT_CLOSE_GRACE_SECONDS
+    from garagebridge.door_controller import DEFAULT_CLOSE_GRACE_SECONDS
     from garagebridge.declared import DeviceSpec as Spec
 
     driver = MerossDoorDriver(clock)
@@ -388,7 +388,7 @@ async def test_the_search_answers_with_a_list_and_the_already_flag(
 ):
     """The whole contract the page relies on, over HTTP."""
     from garagebridge.drivers import Found
-    import garagebridge.meross.driver as meross
+    import garagebridge.meross.meross_door_driver as meross
 
     async def two_doors(self, values):
         return [
@@ -584,7 +584,7 @@ async def test_a_search_that_finds_nothing_comes_back_with_the_reason(
     client, monkeypatch
 ):
     """Shown under "Devices found" in place of a list."""
-    import garagebridge.meross.driver as meross
+    import garagebridge.meross.meross_door_driver as meross
 
     async def finds_nothing(self, values):
         return []
@@ -605,7 +605,7 @@ async def test_a_search_that_finds_something_carries_no_hint(
 ):
     """It is the answer to an empty result, not a standing note."""
     from garagebridge.drivers import Found
-    import garagebridge.meross.driver as meross
+    import garagebridge.meross.meross_door_driver as meross
 
     async def finds_one(self, values):
         return [Found(identity="u", label="192.0.2.5")]

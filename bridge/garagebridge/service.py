@@ -14,25 +14,25 @@ import uvicorn
 import os
 from pathlib import Path
 
-from .adminpage import ADMIN_PATH, AdminPage
-from .announce import BridgeAnnouncement
-from .api import create_app
-from .external_address import ExternalAddress
-from .auth import TokenAuthenticator
 from .activity import ActivityLog
-from .enrolment import EnrolmentPolicy
-from .phrase import EnrolmentPhrase
-from .tokens import TokenStore
+from .admin_page import ADMIN_PATH, AdminPage
+from .api import create_app
+from .bridge_announcement import BridgeAnnouncement
 from .catalogue import Catalogue
 from .config import BridgeConfig, state_file
 from .declared import DeclaredDevices, specs_from_config
-from .controller import DEFAULT_PULSE_SPACING_SECONDS
 from .device import SystemClock
+from .door_controller import DEFAULT_PULSE_SPACING_SECONDS
 from .drivers import DeviceTypes, UnknownModel
+from .enrolment_policy import EnrolmentPolicy
+from .external_address import ExternalAddress
 from .iot import IoTDevice
-from .meross.driver import MerossDoorDriver
+from .phrase import EnrolmentPhrase
 from .revision import Revision
 from .simulated import SimulatedDoorDriver
+from .token_authenticator import TokenAuthenticator
+from .tokens import TokenStore
+from .meross.meross_door_driver import MerossDoorDriver
 
 LOGGER = logging.getLogger("garagebridge")
 

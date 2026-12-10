@@ -16,7 +16,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from garagebridge.meross.lan_device import MerossLanDoorDevice
+from garagebridge.meross.meross_lan_door_device import MerossLanDoorDevice
 from garagebridge.meross.protocol import (
     NAMESPACE_GARAGE_CONFIG,
     NAMESPACE_SYSTEM_ALL,

@@ -7,7 +7,7 @@ from conftest import FakeClock  # noqa: F401  (keeps sys.path setup in one place
 from garagebridge.device import DeviceUnreachable
 from garagebridge.doorstate import DoorPosition
 from garagebridge.meross.discovery import FixedHost, HostAddress, MacTrackedHost, NeighbourTable
-from garagebridge.meross.lan_device import MerossLanDoorDevice
+from garagebridge.meross.meross_lan_door_device import MerossLanDoorDevice
 
 ARP_SAMPLE = """IP address       HW type     Flags       HW address            Mask     Device
 192.168.1.1     0x1         0x2         c0:c9:e3:fd:99:30     *        wlan0

@@ -12,17 +12,17 @@ import pytest
 from conftest import FakeClock
 
 from garagebridge.activity import ActivityLog
-from garagebridge.addresses import BridgeAddresses
 from garagebridge.api import create_app
+from garagebridge.bridge_addresses import BridgeAddresses
 from garagebridge.catalogue import Catalogue
-from garagebridge.auth import TokenAuthenticator
-from garagebridge.controller import DoorController
 from garagebridge.declared import DeclaredDevices
+from garagebridge.door_controller import DoorController
 from garagebridge.drivers import DeviceTypes
-from garagebridge.enrolment import EnrolmentPolicy
+from garagebridge.enrolment_policy import EnrolmentPolicy
 from garagebridge.external_address import ExternalAddress
 from garagebridge.phrase import EnrolmentPhrase
 from garagebridge.simulated import SimulatedDoorDevice
+from garagebridge.token_authenticator import TokenAuthenticator
 from garagebridge.tokens import TokenStore
 
 

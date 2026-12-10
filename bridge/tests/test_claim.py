@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import pytest
 
-from garagebridge.enrolment import EnrolmentPolicy
+from garagebridge.enrolment_policy import EnrolmentPolicy
 from garagebridge.phrase import (
     AlreadyClaimed,
     EnrolmentPhrase,

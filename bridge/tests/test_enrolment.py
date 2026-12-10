@@ -12,9 +12,9 @@ import os
 
 import pytest
 
-from garagebridge.auth import TokenAuthenticator
-from garagebridge.enrolment import EnrolmentPolicy
+from garagebridge.enrolment_policy import EnrolmentPolicy
 from garagebridge.phrase import EnrolmentPhrase
+from garagebridge.token_authenticator import TokenAuthenticator
 from garagebridge.tokens import TokenStore, hash_token
 
 

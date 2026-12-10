@@ -20,9 +20,9 @@ from __future__ import annotations
 import pytest
 from conftest import FakeClock
 
-from garagebridge.controller import DEFAULT_PULSE_SPACING_SECONDS as SPACING
-from garagebridge.controller import DoorController
 from garagebridge.device import DoorDevice, SensorReading
+from garagebridge.door_controller import DEFAULT_PULSE_SPACING_SECONDS as SPACING
+from garagebridge.door_controller import DoorController
 from garagebridge.doorstate import DoorPosition, NextAction
 from garagebridge.simulated import SimulatedDoorDevice
 

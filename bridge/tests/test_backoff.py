@@ -22,7 +22,7 @@ import pytest
 
 from garagebridge.device import DeviceUnreachable
 from garagebridge.meross.discovery import FixedHost
-from garagebridge.meross.lan_device import (
+from garagebridge.meross.meross_lan_door_device import (
     BACKOFF_BASE,
     BACKOFF_CEILING,
     MerossLanDoorDevice,

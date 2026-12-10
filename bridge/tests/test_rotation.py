@@ -19,14 +19,14 @@ from conftest import FakeClock
 from garagebridge.activity import ActivityLog
 from garagebridge.api import create_app
 from garagebridge.catalogue import Catalogue
-from garagebridge.auth import TokenAuthenticator
-from garagebridge.controller import DoorController
 from garagebridge.declared import DeclaredDevices
+from garagebridge.door_controller import DoorController
 from garagebridge.drivers import DeviceTypes
-from garagebridge.enrolment import EnrolmentPolicy
+from garagebridge.enrolment_policy import EnrolmentPolicy
 from garagebridge.external_address import ExternalAddress
 from garagebridge.phrase import EnrolmentPhrase
 from garagebridge.simulated import SimulatedDoorDevice
+from garagebridge.token_authenticator import TokenAuthenticator
 from garagebridge.tokens import TokenStore
 
 LAN = "http://192.168.1.126:8420"

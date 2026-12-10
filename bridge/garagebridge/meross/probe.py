@@ -25,8 +25,8 @@ from pathlib import Path
 
 import httpx
 
-from ..config import BridgeConfig, MerossConfig
 from .protocol import NAMESPACE_GARAGE_CONFIG
+from ..config import BridgeConfig, MerossConfig
 
 
 def _envelope(key: str, namespace: str, method: str, payload: dict, sender: str) -> dict:

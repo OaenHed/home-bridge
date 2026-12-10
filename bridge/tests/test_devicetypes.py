@@ -31,7 +31,7 @@ from garagebridge.fields import (
     FieldSet,
     named,
 )
-from garagebridge.meross.driver import (
+from garagebridge.meross.meross_door_driver import (
     MSG100_FIELDS,
     MerossDoorDriver,
     mac_from_uuid,

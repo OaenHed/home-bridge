@@ -22,23 +22,23 @@ import httpx
 import pytest
 from conftest import FakeClock
 
+from garagebridge.__main__ import main
 from garagebridge.activity import ActivityLog
 from garagebridge.api import create_app
-from garagebridge.auth import TokenAuthenticator
 from garagebridge.catalogue import Catalogue, UnknownDevice, WrongFamily
 from garagebridge.config import ConfigError, load_config
-from garagebridge.controller import DoorController
+from garagebridge.declared import DeclaredDevices, DeviceSpec, specs_from_config
+from garagebridge.door_controller import DoorController
 from garagebridge.doorstate import Direction, DoorPosition, DoorStatus, NextAction
-from garagebridge.enrolment import EnrolmentPolicy
+from garagebridge.drivers import DeviceTypes
+from garagebridge.enrolment_policy import EnrolmentPolicy
 from garagebridge.external_address import ExternalAddress
 from garagebridge.garagedoor import GarageDoor, PressOutcome, PressResult
 from garagebridge.iot import IoTDevice, ProbeResult
+from garagebridge.meross.meross_door_driver import MerossDoorDriver
 from garagebridge.phrase import EnrolmentPhrase
-from garagebridge.declared import DeclaredDevices, DeviceSpec, specs_from_config
-from garagebridge.drivers import DeviceTypes
-from garagebridge.meross.driver import MerossDoorDriver
-from garagebridge.__main__ import main
 from garagebridge.service import build_catalogue
+from garagebridge.token_authenticator import TokenAuthenticator
 from garagebridge.simulated import (
     SimulatedDoor,
     SimulatedDoorDevice,

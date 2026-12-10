@@ -15,8 +15,8 @@ import pytest
 
 from conftest import FakeClock
 
-from garagebridge.controller import DoorController
 from garagebridge.device import DoorDevice, SensorReading
+from garagebridge.door_controller import DoorController
 from garagebridge.doorstate import Direction, DoorPosition, NextAction
 from garagebridge.garagedoor import PressResult
 from garagebridge.presses import press_for

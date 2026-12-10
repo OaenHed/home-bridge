@@ -42,20 +42,20 @@ from fastapi.responses import HTMLResponse, JSONResponse
 import logging
 from pathlib import Path
 
-from .adminpage import ADMIN_PATH
-from .auth import TokenAuthenticator
+from .activity import ActivityLog, TheBridgeItself
+from .admin_page import ADMIN_PATH
+from .bridge_addresses import BridgeAddresses
 from .catalogue import Catalogue, UnknownDevice, WrongFamily
 from .declared import DeclaredDevices, DeviceSpec
+from .doorstate import NextAction
 from .drivers import DeviceTypes, FetchFailed, UnknownFetch, UnknownModel
+from .enrolment_policy import EnrolmentPolicy
+from .external_address import ExternalAddress
 from .fields import FieldError
 from .garagedoor import GarageDoor
-from .activity import ActivityLog, TheBridgeItself
-from .enrolment import EnrolmentPolicy
 from .phrase import AlreadyClaimed, EnrolmentPhrase, PhraseTooShort
-from .addresses import BridgeAddresses
-from .external_address import ExternalAddress
+from .token_authenticator import TokenAuthenticator
 from .tokens import DeviceToken, TokenStore
-from .doorstate import NextAction
 
 
 LOGGER = logging.getLogger(__name__)

@@ -14,12 +14,12 @@ import httpx
 import pytest
 from conftest import FakeClock
 
-from garagebridge.controller import DoorController
 from garagebridge.device import DeviceUnreachable, DoorDevice, SensorReading
+from garagebridge.door_controller import DoorController
 from garagebridge.doorstate import DoorPosition
 from garagebridge.iot import ProbeResult
 from garagebridge.meross.discovery import FixedHost
-from garagebridge.meross.lan_device import SAME_NETWORK, MerossLanDoorDevice
+from garagebridge.meross.meross_lan_door_device import SAME_NETWORK, MerossLanDoorDevice
 from garagebridge.meross.protocol import MerossEnvelope
 from garagebridge.simulated import SimulatedDoor, SimulatedDoorDevice
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from garagebridge.announce import SERVICE_TYPE, BridgeAnnouncement
+from garagebridge.bridge_announcement import SERVICE_TYPE, BridgeAnnouncement
 
 
 def never_detects() -> None:

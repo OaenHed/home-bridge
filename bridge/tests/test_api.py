@@ -4,19 +4,19 @@ import httpx
 import pytest
 from conftest import FakeClock
 
-from garagebridge.controller import DEFAULT_PULSE_SPACING_SECONDS as SPACING
+from garagebridge.activity import ActivityLog
 from garagebridge.api import create_app
 from garagebridge.catalogue import Catalogue
-from garagebridge.auth import TokenAuthenticator
 from garagebridge.declared import DeclaredDevices
+from garagebridge.door_controller import DEFAULT_PULSE_SPACING_SECONDS as SPACING
+from garagebridge.door_controller import DoorController
 from garagebridge.drivers import DeviceTypes
-from garagebridge.enrolment import EnrolmentPolicy
-from garagebridge.activity import ActivityLog
-from garagebridge.phrase import EnrolmentPhrase
-from garagebridge.tokens import TokenStore
-from garagebridge.controller import DoorController
+from garagebridge.enrolment_policy import EnrolmentPolicy
 from garagebridge.external_address import ExternalAddress
+from garagebridge.phrase import EnrolmentPhrase
 from garagebridge.simulated import SimulatedDoorDevice
+from garagebridge.token_authenticator import TokenAuthenticator
+from garagebridge.tokens import TokenStore
 
 TOKEN = "a-token-long-enough-to-be-real"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}

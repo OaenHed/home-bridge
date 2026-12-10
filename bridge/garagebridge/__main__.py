@@ -8,7 +8,7 @@ import secrets
 import sys
 from pathlib import Path
 
-from .adminpage import ADMIN_PATH, AdminPage
+from .admin_page import ADMIN_PATH, AdminPage
 from .config import ConfigError, load_config
 
 # Nothing heavier is imported at module level on purpose. `check-config`

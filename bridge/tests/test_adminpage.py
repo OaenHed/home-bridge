@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import ipaddress
 
-from garagebridge.adminpage import AdminPage, detect_lan_address
+from garagebridge.admin_page import AdminPage, detect_lan_address
 
 
 def never_detects() -> None:
@@ -76,7 +76,7 @@ def test_the_route_and_the_advertised_path_are_the_same_string():
     before restarting, on a machine where the venv may be half-built.
     """
     from garagebridge import api
-    from garagebridge.adminpage import ADMIN_PATH
+    from garagebridge.admin_page import ADMIN_PATH
 
     assert api.ADMIN_PATH is ADMIN_PATH
     assert ADMIN_PATH == "/admin"

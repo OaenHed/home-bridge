@@ -20,7 +20,7 @@ from conftest import FakeClock
 from garagebridge.declared import DeclaredDevices, DeviceSpec
 from garagebridge.drivers import DeviceDriver, DeviceTypes, Found
 from garagebridge.fields import Field, FieldSet
-from garagebridge.meross.driver import MerossDoorDriver
+from garagebridge.meross.meross_door_driver import MerossDoorDriver
 from garagebridge.meross.protocol import MerossEnvelope
 from garagebridge.simulated import SimulatedDoorDriver
 
@@ -198,7 +198,7 @@ async def meross_probe(monkeypatch, clock, answers, values=None, neighbours=None
     behaviour, tested in test_discovery, and neither works on a machine
     that is not the Pi.
     """
-    import garagebridge.meross.driver as driver_module
+    import garagebridge.meross.meross_door_driver as driver_module
 
     monkeypatch.setattr(driver_module, "detect_lan_address", lambda: "192.168.1.10")
 
@@ -343,7 +343,7 @@ def test_a_saved_door_is_identified_by_uuid_and_channel(clock):
 def test_the_search_signs_its_requests(clock):
     """An unsigned request is dropped without a reply, so there has to be
     a signature even when there is no key to make one with."""
-    from garagebridge.meross.driver import UNSIGNABLE
+    from garagebridge.meross.meross_door_driver import UNSIGNABLE
 
     built = MerossEnvelope(key=UNSIGNABLE).build("Appliance.System.All", "GET", {})
     assert built["header"]["sign"]
@@ -364,7 +364,7 @@ async def test_a_known_address_is_asked_on_its_own(monkeypatch, clock):
         return httpx.Response(200, json=envelope_for(
             UUID_ONE, "GETACK", doors_payload([0])))
 
-    import garagebridge.meross.driver as driver_module
+    import garagebridge.meross.meross_door_driver as driver_module
 
     async def never_swept(like_host: str) -> None:
         raise AssertionError("a known address must not trigger a sweep")
