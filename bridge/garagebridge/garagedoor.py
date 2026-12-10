@@ -95,7 +95,7 @@ DOOR_FIELDS = IDENTITY_FIELDS.extend(
 
 
 class PressResult(enum.Enum):
-    """How a press ended. Four answers, and they are not interchangeable."""
+    """How a press ended. Five answers, and none interchangeable."""
 
     PRESSED = "pressed"
     OFFLINE = "offline"
@@ -111,6 +111,16 @@ class PressResult(enum.Enum):
     # is not over". A client that cannot tell them apart cannot say
     # anything useful about either.
     HELD = "held"
+    # The door is already travelling and this hardware cannot interrupt
+    # it. Nothing was sent, and nothing would have arrived if it had
+    # been - an MSG100 takes a position and a moving door has none left
+    # to give it. See garagebridge.presses.
+    #
+    # Separate from HELD, which is a PAUSE and ends. This is not a
+    # pause: there is nothing to wait for except the door arriving, and
+    # the reason a client shows is different in kind - "it is closing"
+    # rather than "wait a moment".
+    UNREACHABLE_WHILE_MOVING = "moving"
 
 
 @dataclass(frozen=True)
@@ -142,6 +152,12 @@ class PressOutcome:
         if self.result is PressResult.INTERRUPTED:
             # Not an error: the request was understood and deliberately not
             # performed. 409 says the state conflicts with the premise.
+            return 409
+        if self.result is PressResult.UNREACHABLE_WHILE_MOVING:
+            # 409 like an interruption: understood, and deliberately not
+            # performed because the door's state is incompatible with
+            # it. Not 429 - waiting changes nothing except that the door
+            # arrives.
             return 409
         if self.result is PressResult.HELD:
             # 429 rather than another 409: the premise has not changed

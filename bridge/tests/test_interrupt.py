@@ -60,7 +60,15 @@ def clock() -> FakeClock:
 
 @pytest.fixture
 def door(clock: FakeClock) -> SimulatedDoorDevice:
-    return SimulatedDoorDevice(clock=clock, travel_seconds=TRAVEL)
+    """Hardware that PULSES - a dry contact, not an MSG100.
+
+    These tests are about the controller, and most of them have to be
+    able to stop a door part way to get at what they are testing. A
+    Meross cannot do that at all, which is its own fault and is pinned
+    where it belongs: see test_presses.py and
+    test_controller.test_a_door_on_its_way_down_cannot_be_interrupted.
+    """
+    return SimulatedDoorDevice(clock=clock, travel_seconds=TRAVEL, pulses=True)
 
 
 async def test_matching_intent_presses_normally(door, clock):

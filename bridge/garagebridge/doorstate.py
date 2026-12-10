@@ -151,11 +151,28 @@ class DoorStatus:
     # while opening, the close time while closing. One number because a
     # caller only ever needs the one that applies now.
     travel_seconds: float = 12.0
+    # Whether a press right now would reach the opener at all.
+    #
+    # False in one situation: a door already travelling behind a device
+    # that commands positions rather than pulsing. See can_press and
+    # garagebridge.presses.WaitsForTheDoorToArrive.
+    offers_a_press: bool = True
 
     @property
     def can_press(self) -> bool:
-        """A wall button is always live. Only an unreachable bridge stops it."""
-        return self.online
+        """Whether pressing would do anything.
+
+        A wall button is always live, and this was `online` alone for a
+        long time on exactly that reasoning. The hardware made a liar of
+        it: an MSG100 cannot reach a door that is already travelling, so
+        a tile offering "Stop" over a closing door was a button that did
+        nothing while the screen reported that it had.
+
+        `offers_a_press` is the door's own answer to that, and it is
+        false in one state on one kind of device. Everything else is
+        unchanged.
+        """
+        return self.online and self.offers_a_press
 
     @property
     def label(self) -> str:

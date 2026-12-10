@@ -135,6 +135,23 @@ class MerossLanDoorDevice(DoorDevice):
     # -- what the module knows about itself --------------------------------
 
     @property
+    def pulses(self) -> bool:
+        """No. It takes a state, and a door in motion has none left.
+
+        Settled at the door rather than argued. `open:0` repeats what
+        started it down, `open:1` matches the reed switch, and the two
+        of them sent 125ms apart did nothing either - the module
+        discards the one matching the switch WITHOUT recording it, so
+        the second was still a repeat. The Meross app cannot stop the
+        door either, which puts it in the firmware rather than in the
+        protocol.
+
+        A dry contact across the opener's button terminals is the fix,
+        and it is a wiring job rather than a code one.
+        """
+        return False
+
+    @property
     def repeat_window_seconds(self) -> float:
         """How long the module says it acts on a command, as IT reports it.
 

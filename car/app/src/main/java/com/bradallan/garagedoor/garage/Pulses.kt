@@ -70,6 +70,15 @@ class Pulses(
         if (!door.online) {
             return null
         }
+        // The door's own answer to "would pressing do anything", and it
+        // is asked rather than inferred. It is false in one situation:
+        // a door already travelling behind an opener module that takes
+        // a position rather than pulsing, which cannot be interrupted
+        // at all. The tile greys off the same flag, so what it offers
+        // and what it would send cannot disagree.
+        if (!door.canPress) {
+            return null
+        }
         if (door.nextAction != DoorStatus.ACTION_UNKNOWN) {
             return Pulse(
                 intent = door.nextAction,

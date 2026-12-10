@@ -99,25 +99,33 @@ async def test_press_returns_202_and_the_new_status(client):
     body = response.json()
     assert body["result"] == "pressed"
     assert body["door"]["position"] == "opening"
-    assert body["door"]["actionLabel"] == "Stop"
     assert body["door"]["moving"] is True
+    # Nothing on offer while it travels: this hardware cannot reach a
+    # moving door, and the tile used to say "Stop" over a button that
+    # did nothing. See garagebridge.presses.
+    assert body["door"]["canPress"] is False
 
 
-async def test_press_is_never_refused(client, clock):
-    """No 409 exists any more. A wall button does not argue.
+async def test_a_door_at_rest_is_never_refused(client, clock):
+    """The bridge does not argue with a press. A wall button does not.
 
-    The clock moves between presses because a wall button cannot be
-    pressed five times in no time at all. A press inside the pulse
-    spacing is refused - see DEFAULT_PULSE_SPACING_SECONDS - and that
-    refusal is about the opener's input, not about arguing with the
-    caller's intent, which is what this test is here to pin.
+    It used to say "never refused" flat, and the hardware made a liar of
+    it in one state: a door already travelling cannot be reached through
+    an MSG100 at all. So the door is let arrive between presses and the
+    rule stands everywhere else - no 409 for disagreeing with the
+    caller, which is what this is here to pin.
+
+    A press inside the pulse spacing is also refused, but that is about
+    the opener's input rather than about arguing. See
+    DEFAULT_PULSE_SPACING_SECONDS.
     """
     async with client:
         for _ in range(5):
             response = await client.post("/api/door/garage/press", headers=AUTH)
             assert response.status_code == 202
             assert response.json()["result"] == "pressed"
-            clock.advance(SPACING)
+            clock.advance(16.0)
+            await client.get("/api/door/garage", headers=AUTH)
 
 
 async def test_there_is_no_open_or_close_verb(client):

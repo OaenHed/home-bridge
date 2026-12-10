@@ -59,11 +59,14 @@ async def test_press_when_closed_starts_opening(door, clock):
 
     assert outcome.result is PressResult.PRESSED
     assert outcome.status.position is DoorPosition.OPENING
-    assert outcome.status.next_action is NextAction.STOP
-    assert outcome.status.action_label == "Stop"
+    # Nothing is offered while it travels. An MSG100 cannot reach a
+    # moving door - see garagebridge.presses - and this used to say
+    # "Stop" over a button that did nothing.
+    assert outcome.status.next_action is NextAction.UNKNOWN
+    assert outcome.status.can_press is False
 
 
-async def test_press_while_opening_stops_it_partway(door, clock):
+async def test_a_door_on_its_way_up_cannot_be_interrupted(door, clock):
     controller = build(door, clock)
     await controller.refresh()
     await controller.press()
@@ -72,11 +75,9 @@ async def test_press_while_opening_stops_it_partway(door, clock):
     await controller.refresh()
     outcome = await controller.press()
 
-    assert outcome.status.position is DoorPosition.STOPPED
-    assert door.is_moving is False
-    assert 0.2 < door.travel_fraction < 0.5, "should have stopped partway"
-    # It was travelling up, so the next press goes down.
-    assert outcome.status.next_action is NextAction.CLOSE
+    assert outcome.result is PressResult.UNREACHABLE_WHILE_MOVING
+    assert door.is_moving is True, "nothing was sent, so nothing changed"
+    assert outcome.status.position is DoorPosition.OPENING
 
 
 async def test_press_when_open_starts_closing(door, clock):
@@ -91,10 +92,17 @@ async def test_press_when_open_starts_closing(door, clock):
 
     outcome = await controller.press()
     assert outcome.status.position is DoorPosition.CLOSING
-    assert outcome.status.next_action is NextAction.STOP
+    assert outcome.status.next_action is NextAction.UNKNOWN
 
 
-async def test_press_while_closing_stops_it_partway(door, clock):
+async def test_a_door_on_its_way_down_cannot_be_interrupted(door, clock):
+    """THE ONE THAT COST A DOOR.
+
+    This asserted a stop for months, and the real door never did it:
+    the module drops the only commands available to a closing door, so
+    the press that was supposed to halt it did nothing while the bridge
+    recorded STOPPED and the door ran to the floor.
+    """
     controller = build(door, clock)
     await controller.refresh()
     await controller.press()
@@ -106,13 +114,18 @@ async def test_press_while_closing_stops_it_partway(door, clock):
     await controller.refresh()
     outcome = await controller.press()
 
-    assert outcome.status.position is DoorPosition.STOPPED
-    assert door.is_moving is False
-    # It was travelling down, so the next press goes up.
-    assert outcome.status.next_action is NextAction.OPEN
+    assert outcome.result is PressResult.UNREACHABLE_WHILE_MOVING
+    assert door.is_moving is True
+    assert outcome.status.position is DoorPosition.CLOSING
 
 
-async def test_a_stopped_door_reverses_on_the_next_press(door, clock):
+async def test_a_stopped_door_reverses_on_the_next_press(clock):
+    # A door that can actually be stopped, which means hardware that
+    # pulses. Through an MSG100 the bridge never reaches STOPPED at all
+    # - it cannot interrupt a travelling door, and it cannot see the
+    # wall button that can. The state machine under test is the same
+    # for both; only the reachability differs.
+    door = SimulatedDoorDevice(clock=clock, travel_seconds=TRAVEL, pulses=True)
     controller = build(door, clock)
     await controller.refresh()
     await controller.press()
@@ -123,16 +136,9 @@ async def test_a_stopped_door_reverses_on_the_next_press(door, clock):
     # The gap is part of the behaviour, not scaffolding for the test. An
     # opener ignores a trigger arriving on the heels of the last one, so
     # the bridge will not send one - see DEFAULT_PULSE_SPACING_SECONDS.
-    # This test used to reverse a door one instruction after stopping it,
-    # which no real opener would have done.
     clock.advance(SPACING)
     outcome = await controller.press()
 
-    # AND IT MOVES, without waiting half a minute for the module to
-    # forget. The press that reverses a stopped door used to be dead on
-    # arrival - "closed" repeats the command that stopped it, and "open"
-    # matches the switch - so it sends the dead one first and the live
-    # one behind it. See ReversesAStoppedDoor.
     assert outcome.result is PressResult.PRESSED
     assert outcome.status.position is DoorPosition.CLOSING
     assert door.is_moving is True
@@ -158,7 +164,12 @@ async def test_a_full_cycle_lands_back_on_closed(door, clock):
 # -- a wall button never argues -------------------------------------------
 
 
-async def test_press_is_never_refused_while_online(door, clock):
+async def test_a_door_at_rest_is_never_refused_while_online(door, clock):
+    """It was "never refused" flat, on the reasoning that a wall button
+    never argues. The hardware made a liar of that for one state only -
+    a door already travelling, which an MSG100 cannot reach - so the
+    door is let arrive between presses and the rule stands for the
+    rest."""
     controller = build(door, clock)
     await controller.refresh()
 
@@ -166,7 +177,7 @@ async def test_press_is_never_refused_while_online(door, clock):
         outcome = await controller.press()
         assert outcome.result is PressResult.PRESSED
         assert outcome.http_status == 202
-        clock.advance(2)
+        clock.advance(TRAVEL + 1)
         await controller.refresh()
 
 
@@ -221,7 +232,7 @@ async def test_a_shut_door_is_sent_one_command_and_a_not_shut_door_two(clock):
 
     not_closed = RecordingDevice(fully_closed=False)
     await build(not_closed, clock).press()
-    assert not_closed.intents == [DoorPosition.OPEN, DoorPosition.CLOSED]
+    assert not_closed.intents == [DoorPosition.CLOSED]
 
 
 # -- honesty about what we cannot know ------------------------------------
@@ -316,7 +327,7 @@ async def test_pressing_after_a_failed_close_reports_moving_in_an_unpromised_dir
     assert outcome.status.position is DoorPosition.MOVING
     assert outcome.status.position.is_moving is True
     assert outcome.status.label == "Moving..."
-    assert outcome.status.next_action is NextAction.STOP
+    assert outcome.status.next_action is NextAction.UNKNOWN
 
 
 async def test_an_unpromised_traverse_still_open_at_the_end_settles_to_not_closed(
@@ -372,13 +383,13 @@ async def test_an_unreachable_door_cannot_be_pressed(clock):
     assert outcome.http_status == 503
 
 
-async def test_direction_survives_a_stop_so_alternation_stays_right(door, clock):
+async def test_direction_survives_a_stop_so_alternation_stays_right(clock):
+    door = SimulatedDoorDevice(clock=clock, travel_seconds=TRAVEL, pulses=True)
     controller = build(door, clock)
     await controller.refresh()
     await controller.press()
     clock.advance(5)
     await controller.refresh()
-
     status = (await controller.press()).status
 
     assert status.position is DoorPosition.STOPPED
@@ -388,12 +399,16 @@ async def test_direction_survives_a_stop_so_alternation_stays_right(door, clock)
 # -- a stop you asked for is not a fault ----------------------------------
 
 
-async def test_a_deliberate_stop_is_not_an_error(door, clock):
+async def test_a_deliberate_stop_is_not_an_error(clock):
     """Pressing mid-travel is a command, not a problem.
 
     The car colours the headline off close_failed, so this distinction is
     what separates a calm green "Stopped partway" from a red warning.
+
+    Hardware that pulses, because that is the only kind where the press
+    exists - see test_a_door_on_its_way_down_cannot_be_interrupted.
     """
+    door = SimulatedDoorDevice(clock=clock, travel_seconds=TRAVEL, pulses=True)
     controller = build(door, clock)
     await controller.refresh()
     await controller.press()
@@ -407,7 +422,7 @@ async def test_a_deliberate_stop_is_not_an_error(door, clock):
 
     assert status.position is DoorPosition.STOPPED
     assert status.label == "Stopped partway"
-    assert status.close_failed is False, "a stop the driver asked for is not a fault"
+    assert status.close_failed is False, "a deliberate stop is not a fault"
 
 
 async def test_an_obstruction_and_a_deliberate_stop_are_told_apart(door, clock):
@@ -447,10 +462,11 @@ async def test_an_obstruction_and_a_deliberate_stop_are_told_apart(door, clock):
 async def test_the_open_time_decides_when_a_press_stops_versus_closes(clock):
     """Why open_seconds leans LOW, measured at 12.5 and set to 12.0.
 
-    While we believe the door is opening, a press is advertised as a stop.
-    Once we believe it is open, the same press closes it. Getting that
-    boundary wrong in the LATE direction means somebody presses to stop a
-    door that has already finished - and closes it instead.
+    While we believe the door is opening, nothing is offered at all -
+    an MSG100 cannot reach a moving door. Once we believe it is open, a
+    press closes it. Getting that boundary wrong in the LATE direction
+    means the control comes back to life before the door has arrived,
+    and the press it then accepts is dropped in silence.
     """
     device = SimulatedDoorDevice(clock=clock, travel_seconds=12.5)
     controller = DoorController(
@@ -460,7 +476,7 @@ async def test_the_open_time_decides_when_a_press_stops_versus_closes(clock):
     await controller.press()
 
     clock.advance(11.9)
-    assert (await controller.refresh()).next_action is NextAction.STOP
+    assert (await controller.refresh()).can_press is False
 
     clock.advance(0.2)          # past our 12.0, before the door's real 12.5
     status = await controller.refresh()

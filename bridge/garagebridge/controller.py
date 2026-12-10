@@ -225,6 +225,7 @@ class DoorController(GarageDoor):
             seconds_in_position=self._clock.monotonic() - self._position_since,
             close_failed=self._close_failed,
             travel_seconds=self._applicable_travel(),
+            offers_a_press=press.acts,
         )
 
     def _next_press(self) -> DoorPress:
@@ -245,6 +246,7 @@ class DoorController(GarageDoor):
             position=self._position,
             direction=self._direction,
             sensor_closed=self._sensor_closed,
+            pulses=self._device.pulses,
         )
 
     def _applicable_travel(self) -> float:
@@ -521,6 +523,24 @@ class DoorController(GarageDoor):
                     self.status,
                     self._held_interruption,
                     seconds_remaining=self._hold_until - now,
+                )
+
+            # Nothing to send, so nothing is sent.
+            #
+            # One case: a door already travelling behind hardware that
+            # commands positions rather than pulsing. It is checked
+            # before the premise, because what the caller believes is
+            # beside the point when no command can reach the opener at
+            # all - and ahead of the send, because the alternative is
+            # what this replaces. The bridge used to put a command on
+            # the wire that the module dropped in silence, and then
+            # write "Stopped partway" over a door running to the floor.
+            if not self._next_press().acts:
+                self._log.info("nothing can reach a %s door", self._position.value)
+                return PressOutcome(
+                    PressResult.UNREACHABLE_WHILE_MOVING,
+                    self.status,
+                    seconds_remaining=self._applicable_travel(),
                 )
 
             interruption = self._disagreement(intent)

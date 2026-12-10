@@ -50,6 +50,30 @@ class DoorDevice(abc.ABC):
         sensor; see DoorController.press.
         """
 
+    @property
+    def pulses(self) -> bool:
+        """Whether a request reaches the opener as a BUTTON PRESS.
+
+        True for a dry contact across the opener's button terminals, and
+        for anything that behaves like one. The contact closes for a
+        moment whenever it is told to, so a door is stopped part way by
+        the same press that would have started it - which is exactly
+        what the button on the garage wall does.
+
+        False for a device that commands POSITIONS. The MSG100 is given
+        "the door should be open" or "should be closed" and throws its
+        relay only when that is new to it, which a door already in
+        motion makes impossible: the switch kills one value and the
+        command that started it moving kills the other. See
+        garagebridge.presses.
+
+        It decides exactly one thing - whether a travelling door can be
+        interrupted - and it is asked of the device because that is
+        whose limitation it is. A door is a door; this one is wired to a
+        module that cannot do it.
+        """
+        return True
+
     async def probe(self) -> ProbeResult:
         """Whether this piece of hardware is there, asked now.
 

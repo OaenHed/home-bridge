@@ -61,6 +61,14 @@ class SimulatedDoorDevice(DoorDevice):
         # several simulated doors can show a client more than one tile
         # state at once, without anything having to be pressed first.
         starts_open: bool = False,
+        # Whether a request reaches the opener as a button press.
+        #
+        # False by default, because the hardware this bridge is wired to
+        # is an MSG100 and it cannot. True models a dry contact across
+        # the opener's button terminals - which is what the wall button
+        # is - and is how a test exercises the states a Meross door can
+        # no longer reach, STOPPED among them.
+        pulses: bool = False,
         # How long this fake module holds what it was last told before
         # settling back onto its reed switch. See request.
         #
@@ -74,6 +82,7 @@ class SimulatedDoorDevice(DoorDevice):
     ) -> None:
         self._clock = clock
         self._travel_seconds = travel_seconds
+        self._pulses = pulses
         self._repeat_window = repeat_window_seconds
         # What the module is holding, and when it was told. See request:
         # this, not the reed switch, is what a command has to differ
@@ -93,6 +102,29 @@ class SimulatedDoorDevice(DoorDevice):
         self._updated_at = clock.monotonic()
         self.obstruct_next_close = False
         self._obstructing = False
+
+    @property
+    def pulses(self) -> bool:
+        """What it was built as. A fake MSG100 unless told otherwise.
+
+        The default is the limitation, deliberately: a simulator that
+        could do what the real module cannot would let a test pass over
+        the exact fault that put a door on the floor.
+        """
+        return self._pulses
+
+    def wall_button(self) -> None:
+        """Somebody in the garage pressed the button on the wall.
+
+        A pulse, straight to the opener, past the module entirely -
+        which is what that button is. It exists here because the module
+        cannot deliver one, so this is now the ONLY way a door gets
+        stopped part way, and a test that needs one standing half open
+        has to say who stopped it.
+
+        The remote is the same thing and needs no second method.
+        """
+        self._pulse()
 
     # -- inspection helpers, for tests only ------------------------------
 
@@ -240,6 +272,12 @@ class SimulatedDoorDevice(DoorDevice):
         no single command can stop one. See presses.py for the way out.
         """
         self._advance()
+        if self._pulses:
+            # A contact, not a state machine. It closes whenever it is
+            # told to, which is the whole of what a dry contact does.
+            self._pulse()
+            return
+
         settled = (
             DoorPosition.CLOSED
             if self._travel <= CLOSED_ENOUGH

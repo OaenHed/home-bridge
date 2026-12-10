@@ -18,6 +18,7 @@ from conftest import FakeClock
 from garagebridge.controller import DoorController
 from garagebridge.device import DoorDevice, SensorReading
 from garagebridge.doorstate import Direction, DoorPosition, NextAction
+from garagebridge.garagedoor import PressResult
 from garagebridge.presses import press_for
 from garagebridge.simulated import SimulatedDoorDevice
 
@@ -41,9 +42,12 @@ class Wire(DoorDevice):
         self.sent.append(target)
 
 
-async def sent_for(position, direction=Direction.NONE, sensor_closed=False):
+async def sent_for(
+    position, direction=Direction.NONE, sensor_closed=False, pulses=False
+):
+    """pulses defaults to False - the hardware this is wired to."""
     wire = Wire(fully_closed=sensor_closed)
-    await press_for(position, direction, sensor_closed).send(wire)
+    await press_for(position, direction, sensor_closed, pulses).send(wire)
     return wire.sent
 
 
@@ -60,49 +64,62 @@ async def test_a_shut_door_is_sent_open_and_nothing_else():
     assert await sent_for(SHUT, sensor_closed=True) == [OPEN]
 
 
-# ------------------------------------------------------------- the pair
+# ------------------------------------------------- one command, always
 
 
-async def test_stopping_a_falling_door_sends_the_dead_value_first():
-    """THE ONE THAT COST A DOOR, twice.
+async def test_every_door_at_rest_is_sent_the_value_the_switch_contradicts():
+    """The whole of what an MSG100 can be asked to do.
 
-    Both values are already spent on a closing door: "closed" repeats
-    what started it down, and "open" matches a switch reading
-    not-closed. Each was tried alone against the real door and neither
-    moved it, while the bridge reported a stop and the door ran to the
-    floor.
-
-    So the dead one goes first. It cannot move the door - that is why it
-    was chosen - but the module takes it as the last thing it was told,
-    and the "closed" behind it is then new on both counts.
+    A shut switch takes "open"; anything else takes "closed". That is
+    the one command that is new to the module, so it is the one that
+    throws the relay, and which way the door then travels is the
+    opener's decision from its single button.
     """
-    assert await sent_for(DoorPosition.CLOSING, Direction.DOWN) == [OPEN, SHUT]
-
-
-async def test_reversing_a_stopped_door_sends_the_pair():
-    """Caught the same way: the stop that put it here was "closed" and
-    the switch reads not-closed. It used to start working on its own
-    after about half a minute, which is how long the module takes to
-    forget."""
-    assert await sent_for(DoorPosition.STOPPED, Direction.UP) == [OPEN, SHUT]
-    assert await sent_for(DoorPosition.STOPPED, Direction.DOWN) == [OPEN, SHUT]
-
-
-async def test_the_presses_that_always_worked_send_the_pair_too():
-    """Closing an open door and stopping a rising one never needed the
-    first command - in both, "closed" already differs from the switch
-    AND from the last thing sent. They send it anyway: it does nothing
-    to a not-shut door, and one form for every not-shut state is one
-    fewer place to be wrong."""
-    assert await sent_for(DoorPosition.OPEN) == [OPEN, SHUT]
-    assert await sent_for(DoorPosition.OPENING, Direction.UP) == [OPEN, SHUT]
+    assert await sent_for(SHUT, sensor_closed=True) == [OPEN]
+    assert await sent_for(DoorPosition.OPEN) == [SHUT]
+    assert await sent_for(DoorPosition.STOPPED, Direction.UP) == [SHUT]
+    assert await sent_for(DoorPosition.STOPPED, Direction.DOWN) == [SHUT]
+    assert await sent_for(DoorPosition.NOT_CLOSED) == [SHUT]
 
 
 async def test_a_door_nobody_can_place_lets_the_switch_decide():
-    """Position unknown, which is the state after a restart. The switch
-    is the one fact available and it is enough to pick the form."""
+    """Position unknown, which is the state after a restart."""
     assert await sent_for(DoorPosition.UNKNOWN, sensor_closed=True) == [OPEN]
-    assert await sent_for(DoorPosition.UNKNOWN, sensor_closed=False) == [OPEN, SHUT]
+    assert await sent_for(DoorPosition.UNKNOWN, sensor_closed=False) == [SHUT]
+
+
+# --------------------------------------------- the door already moving
+
+
+async def test_a_travelling_door_is_sent_NOTHING():
+    """THE ONE THIS FILE EXISTS FOR, and it is a refusal.
+
+    A door in motion has no command left. "Closed" repeats what started
+    it down and "open" matches a switch reading not-closed, so both are
+    dropped in silence. Three shapes were tried against the real door -
+    `open:0`, `open:1`, and the two of them 125ms apart - and none moved
+    it. The Meross app cannot stop it either, which puts it in the
+    firmware.
+
+    So nothing goes out. What that replaces is worse than a dead button:
+    the bridge sent a command the module ignored and then wrote
+    "Stopped partway" over a door running to the floor.
+    """
+    assert await sent_for(DoorPosition.CLOSING, Direction.DOWN, pulses=False) == []
+    assert await sent_for(DoorPosition.OPENING, Direction.UP, pulses=False) == []
+
+
+async def test_hardware_that_can_pulse_still_stops_it():
+    """The limitation is the module's, not the door's. A dry contact
+    across the opener's button terminals - or a myQ - stops a door
+    going either way, because that is all the wall button is."""
+    assert await sent_for(DoorPosition.CLOSING, Direction.DOWN, pulses=True) == [SHUT]
+    assert await sent_for(DoorPosition.OPENING, Direction.UP, pulses=True) == [SHUT]
+
+    stops = press_for(DoorPosition.CLOSING, Direction.DOWN, False, pulses=True)
+    assert stops.action is NextAction.STOP
+    assert stops.becomes is DoorPosition.STOPPED
+    assert stops.acts
 
 
 # ------------------------------------------------- what each one claims
@@ -112,22 +129,33 @@ def test_each_state_answers_for_itself():
     for position, direction, action, becomes in (
         (SHUT, Direction.NONE, NextAction.OPEN, DoorPosition.OPENING),
         (DoorPosition.OPEN, Direction.NONE, NextAction.CLOSE, DoorPosition.CLOSING),
-        (DoorPosition.OPENING, Direction.UP, NextAction.STOP, DoorPosition.STOPPED),
-        (DoorPosition.CLOSING, Direction.DOWN, NextAction.STOP, DoorPosition.STOPPED),
+        (DoorPosition.OPENING, Direction.UP, NextAction.UNKNOWN,
+         DoorPosition.OPENING),
+        (DoorPosition.CLOSING, Direction.DOWN, NextAction.UNKNOWN,
+         DoorPosition.CLOSING),
         (DoorPosition.STOPPED, Direction.UP, NextAction.CLOSE, DoorPosition.CLOSING),
         (DoorPosition.STOPPED, Direction.DOWN, NextAction.OPEN, DoorPosition.OPENING),
         (DoorPosition.NOT_CLOSED, Direction.NONE, NextAction.UNKNOWN,
          DoorPosition.MOVING),
     ):
-        press = press_for(position, direction, position is SHUT)
+        press = press_for(position, direction, position is SHUT, False)
         assert press.action is action, press
         assert press.becomes is becomes, press
 
 
 def test_a_stop_keeps_the_direction_it_was_travelling():
-    """Deliberate: the press after a stop alternates off it."""
-    assert press_for(DoorPosition.OPENING, Direction.UP, False).heading is None
-    assert press_for(DoorPosition.CLOSING, Direction.DOWN, False).heading is None
+    """Where a stop exists at all. Deliberate: the press after a stop
+    alternates off whichever way the door had been going."""
+    stop = press_for(DoorPosition.OPENING, Direction.UP, False, pulses=True)
+    assert stop.heading is None
+
+
+def test_a_door_that_cannot_be_interrupted_keeps_doing_what_it_was_doing():
+    waiting = press_for(DoorPosition.CLOSING, Direction.DOWN, False, pulses=False)
+
+    assert not waiting.acts
+    assert waiting.becomes is DoorPosition.CLOSING
+    assert waiting.heading is Direction.DOWN
 
 
 # ------------------------------------------------ against a whole module
@@ -158,8 +186,12 @@ async def test_the_sequence_that_broke():
     clock.advance(4)
     assert module.is_moving, "on its way down"
 
-    await door.press()                       # STOP
+    outcome = await door.press()             # try to stop it
 
-    assert not module.is_moving, "the door must actually stop"
-    assert 0.0 < module.travel_fraction < 1.0, "and stop part way, not at the floor"
-    assert (await door.refresh()).position is DoorPosition.STOPPED
+    assert outcome.result is PressResult.UNREACHABLE_WHILE_MOVING
+    assert module.is_moving, "nothing was sent, so nothing changed"
+    assert outcome.status.position is DoorPosition.CLOSING, (
+        "and the door is still described as what it is still doing - this "
+        "used to read STOPPED while it ran to the floor"
+    )
+    assert not outcome.status.can_press
