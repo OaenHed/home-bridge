@@ -157,6 +157,15 @@ class DoorController(GarageDoor):
         self._confirm_until = 0.0
         # Set alongside it. Nothing at all is honoured until this passes.
         self._hold_until = 0.0
+        # The machine's pause, kept APART from the hold above.
+        #
+        # They were one field and it cost the owner the one press that
+        # must always work. The hold above is a HUMAN pause - a beat to
+        # notice the door did something unexpected - and it applies to
+        # everything, deliberately. This one is only about not sending a
+        # trigger the opener would eat, and it has no business refusing
+        # a stop. See press.
+        self._spacing_until = 0.0
         # Kept so a press during the hold can be answered with the reason
         # it is being held, rather than a bare refusal. The caller may be
         # a different client from the one that was told the first time.
@@ -525,6 +534,37 @@ class DoorController(GarageDoor):
                     seconds_remaining=self._hold_until - now,
                 )
 
+            # The spacing, which NEVER refuses a stop.
+            #
+            # It exists so the bridge does not send a trigger the opener
+            # would ignore and then believe it landed. That is worth
+            # having for a press which STARTS the door: a lost one leaves
+            # the bridge describing a travel that never happened.
+            #
+            # It is not worth having for a press which STOPS one. A door
+            # you cannot halt is worse than a label that is briefly
+            # wrong, and the owner reports stopping and reversing this
+            # door immediately from the wall button. Refusing that press
+            # for a second and a half, behind a greyed button, is the
+            # bridge inventing a restriction the hardware does not have.
+            #
+            # The number itself rests on less than it looks: the incident
+            # behind it - pressed again a second later and the opener ate
+            # it - was later attributed to the MSG100 dropping a repeated
+            # command rather than to the logic board.
+            if now < self._spacing_until:
+                if self._next_press().action is NextAction.STOP:
+                    self._log.info("spacing ignored - a stop is never refused")
+                else:
+                    left = self._spacing_until - now
+                    self._log.info("press spaced: %.1fs left", left)
+                    return PressOutcome(
+                        PressResult.HELD,
+                        self.status,
+                        self._held_interruption,
+                        seconds_remaining=left,
+                    )
+
             # Nothing to send, so nothing is sent.
             #
             # One case: a door already travelling behind hardware that
@@ -558,6 +598,7 @@ class DoorController(GarageDoor):
 
             self._confirm_until = 0.0
             self._hold_until = 0.0
+            self._spacing_until = 0.0
             self._held_interruption = None
 
             # One object per door state, and it carries itself out.
@@ -603,7 +644,7 @@ class DoorController(GarageDoor):
             if press.becomes is DoorPosition.OPENING and sensor_was_closed                     and open_guard_seconds > settle:
                 settle = open_guard_seconds
                 self._log.info("opening - guarded for %.1fs", open_guard_seconds)
-            self._hold_until = now + settle
+            self._spacing_until = now + settle
 
             self._log.info("pressed -> %s", self._position.value)
             return PressOutcome(PressResult.PRESSED, self.status)

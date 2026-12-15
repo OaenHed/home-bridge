@@ -211,12 +211,19 @@ async def test_held_is_distinct_from_interrupted(door, clock):
 GUARD = 2.0
 
 
-async def test_a_door_just_off_the_floor_cannot_be_reversed(door, clock):
-    """The mechanical pause, which is nothing to do with attention.
+async def test_the_guard_does_not_refuse_a_STOP(door, clock):
+    """The guard never protected the thing it was named for.
 
-    The opener's deceleration ramp is sized for a full travel. A close
-    beginning a few inches up runs out of distance before it runs out of
-    speed, and the door hits the concrete instead of settling onto it.
+    Its reasoning was mechanical: the opener's deceleration ramp is
+    sized for a full travel, so a CLOSE beginning a few inches up runs
+    out of distance before it runs out of speed. True or not, the press
+    it was refusing is not a close. A press on a moving door STOPS it.
+
+    The dangerous sequence needs three presses - open, stop, close - and
+    by the third the guard has long expired. So it was blocking the one
+    press that must always work and doing nothing at all about the
+    reversal it was pointed at. The owner reports stopping and reversing
+    this door immediately from the wall button.
     """
     controller = build(door, clock)
     await controller.refresh()
@@ -225,10 +232,10 @@ async def test_a_door_just_off_the_floor_cannot_be_reversed(door, clock):
     assert opened.result is PressResult.PRESSED
 
     clock.advance(GUARD - 0.1)
-    assert (await controller.press()).result is PressResult.HELD
+    stopped = await controller.press()
 
-    clock.advance(0.2)
-    assert (await controller.press()).result is PressResult.PRESSED
+    assert stopped.result is PressResult.PRESSED, "a stop is never refused"
+    assert stopped.status.position is DoorPosition.STOPPED
 
 
 async def test_the_guard_is_a_standing_instruction_not_a_prediction(door, clock):
@@ -241,25 +248,26 @@ async def test_the_guard_is_a_standing_instruction_not_a_prediction(door, clock)
     controller = build(door, clock)
     await controller.refresh()
 
-    # Opening from closed: it fits. GUARD is longer than the pulse
-    # spacing, so this is the guard holding and not the spacing.
+    # Opening from closed: the guard fits the occasion, so it is armed.
     await controller.press(NextAction.OPEN, open_guard_seconds=GUARD)
-    clock.advance(SPACING + 0.25)
-    assert (await controller.press()).result is PressResult.HELD
 
-    # Wait it out, then stop the door partway.
-    clock.advance(GUARD)
-    await controller.press(open_guard_seconds=GUARD)
+    # But it does not refuse the press that STOPS the door - see
+    # test_the_guard_does_not_refuse_a_STOP.
+    clock.advance(SPACING + 0.25)
+    assert (await controller.press(open_guard_seconds=GUARD)).result is (
+        PressResult.PRESSED
+    )
     assert controller.status.position is DoorPosition.STOPPED
 
-    # Stopped partway is already off the floor, so the GUARD does not
-    # apply - the same instruction was sent and the bridge declined the
-    # occasion. What remains is the pulse spacing, which applies to
-    # every pulse and is the shorter of the two. "Immediately" is what
-    # this used to say, and no opener would have honoured it.
+    # What it DOES refuse is the press after that - the reversal, which
+    # is the one its reasoning was about. Stopped partway is already off
+    # the floor, so the guard declines the occasion and what remains is
+    # the pulse spacing: the same instruction sent, a different answer.
     assert (await controller.press(open_guard_seconds=GUARD)).result is PressResult.HELD
     clock.advance(SPACING)
-    assert (await controller.press(open_guard_seconds=GUARD)).result is PressResult.PRESSED
+    assert (await controller.press(open_guard_seconds=GUARD)).result is (
+        PressResult.PRESSED
+    )
 
 
 async def test_a_press_that_asks_for_no_guard_gets_none(door, clock):

@@ -89,7 +89,12 @@ async def test_the_refusal_says_how_long_is_left(door, clock):
     controller = build(door, clock)
     await controller.refresh()
 
+    # Stop it first: the spacing never refuses a STOP, so the press
+    # being measured here has to be the reversal after one.
     await controller.press()
+    clock.advance(SPACING)
+    await controller.press()
+
     clock.advance(0.5)
     outcome = await controller.press()
 
@@ -132,21 +137,38 @@ async def test_the_spacing_is_the_bridge_s_own_and_not_the_caller_s(door, clock)
     assert (await controller.press(open_guard_seconds=0.0)).result is PressResult.HELD
 
 
-async def test_a_longer_guard_still_wins(door, clock):
-    """Two reasons, one mechanism, and the longer one holds.
+async def test_the_open_guard_no_longer_refuses_anything(door, clock):
+    """It is inert, and that is a finding rather than a regression.
 
-    The guard exists so a door lifted off the floor is not reversed into
-    the concrete. It is longer than the spacing, and the spacing must not
-    quietly shorten it.
+    The guard arms on exactly one press - the one that opens a SHUT
+    door - and its reasoning was about the CLOSE that might follow a few
+    inches off the floor. But the press that follows an opening is a
+    STOP, which is never refused, and the press after THAT re-arms the
+    spacing from scratch. So there is no press left for the guard to
+    hold.
+
+    It was never protecting the reversal it named. Removing it from the
+    bridge, from GarageDoor.press and from the client that sends it on
+    every press is pending - see docs/MEROSS-REPLACEMENT.md. Until then
+    this records that the parameter is accepted and does nothing, so
+    nobody reads the signature and believes otherwise.
     """
     controller = build(door, clock)
     await controller.refresh()
 
-    guard = SPACING * 2
+    guard = SPACING * 4
     await controller.press(open_guard_seconds=guard)
-    clock.advance(SPACING + 0.1)
 
-    assert (await controller.press()).result is PressResult.HELD
+    clock.advance(SPACING + 0.1)
+    stopped = await controller.press(open_guard_seconds=guard)
+    assert stopped.result is PressResult.PRESSED, "a stop is never refused"
+
+    clock.advance(SPACING + 0.1)
+    reversed_it = await controller.press(open_guard_seconds=guard)
+    assert reversed_it.result is PressResult.PRESSED, (
+        "and the spacing, re-armed by the stop, has expired - the guard "
+        "outlives nothing"
+    )
 
 
 async def test_the_simulated_opener_swallows_a_pulse_that_comes_too_soon(door, clock):
