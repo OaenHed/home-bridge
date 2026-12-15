@@ -57,6 +57,26 @@ class SimulatedDoor(DoorController):
                 clock=clock,
                 travel_seconds=open_seconds,
                 starts_open=starts_open,
+                # A DRY CONTACT, which is the hardware being built - not
+                # the module being removed.
+                #
+                # The default is False because SimulatedDoorDevice is
+                # also the fake MSG100 the Meross tests need, and a fake
+                # that could do what that module cannot would let a test
+                # pass over the fault that put a door on the floor. But
+                # the door an owner can ADD, and the one a client
+                # actually drives, should behave like the thing it will
+                # become: a photorelay across the opener's own button
+                # terminals, which stops a travelling door and reverses
+                # it immediately.
+                #
+                # Everything that follows from it is already here and
+                # already tested - StopsAMovingDoor, the STOPPED
+                # position, the direction surviving a stop, the
+                # reversal off it. None of it was deleted when the
+                # Meross turned out not to support it; it was gated
+                # behind this flag.
+                pulses=True,
             ),
             clock=clock,
             identifier=identifier,
