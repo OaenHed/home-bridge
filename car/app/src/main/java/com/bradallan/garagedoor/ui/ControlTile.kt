@@ -336,6 +336,30 @@ private fun ControlSlot(
  * A blink has to be caught by somebody who has already looked away. A
  * breath must not look like one, or the signal that matters stops
  * meaning anything - and most of what a door does is an ordinary wait.
+ *
+ * **It branches on the MOTION and on nothing else, and that is what
+ * makes one breath span a whole operation.** A press is several looks -
+ * grey for the guard, then orange for the traverse - and they are drawn
+ * by two different Press objects handing over mid-breath. Because the
+ * only thing this asks is "is it breathing", both of them land in the
+ * same branch, the branch is the same composition group, and the
+ * animation inside it is never recreated. The glyph changes colour
+ * without the breath so much as skipping: the motion belongs to the
+ * SLOT, not to whichever routine is speaking.
+ *
+ * That is the answer to "how does the next routine know where in the
+ * breath it is" - it does not, and must not. Handing a phase along from
+ * one routine to the next would put the animation's clock inside the
+ * objects, which is the thing one canvas per device exists to avoid
+ * (see Canvas: a Press states what it shows and owns nothing about
+ * where that goes). There is no phase to carry because nothing stopped.
+ *
+ * What WOULD restart it is a look that leaves BREATHING and comes back,
+ * or anything that branches on more than the motion here. The first is
+ * deliberate - a breath resuming mid-way out of a blink would make the
+ * blink meaningless - and it restarts at full brightness, matching the
+ * steady frame before it, so even that edge has nothing to see. The
+ * second is a bug, which is why BreathingTest reads this file.
  */
 @Composable
 private fun alphaFor(motion: Motion): Float {
@@ -358,6 +382,20 @@ private fun blinking(): Float {
     return if (lit) 1f else 0f
 }
 
+/**
+ * The working breath, started once and left alone.
+ *
+ * ONE call site, deliberately. Two would be two independent breaths in
+ * two composition groups, and a look that moved from one to the other -
+ * say a grey guard drawn by one path and an orange traverse by another
+ * - would jump from wherever the first had got to back to full. The
+ * continuity is structural, not arranged: it holds because there is
+ * nothing to hand over.
+ *
+ * [BREATH_DIM] rather than zero because this is a wait, not a warning;
+ * it starts at full so that arriving here from a steady frame has no
+ * step in it.
+ */
 @Composable
 private fun breathing(): Float {
     val transition = rememberInfiniteTransition(label = "working")

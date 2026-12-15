@@ -169,6 +169,105 @@ class PulsingTest {
     }
 
     @Test
+    fun `the guard breathes, so the tile does not read as having died`() = runTest {
+        // Grey AND still is the reading "this control stopped working
+        // when I pressed it", which is the opposite of what the guard
+        // is - it is the app deliberately doing something for two
+        // seconds. The caption said "Opening..." over a motionless
+        // glyph, so the tile contradicted its own status line, and the
+        // cure somebody reaches for when a button looks dead is
+        // pressing it harder.
+        //
+        // Grey and BREATHING says both true things at once: the colour
+        // refuses the press, the motion says work is in flight. The
+        // colour is what must not change - breathing orange was
+        // proposed and rejected, because unpressable has to LOOK
+        // unpressable and orange is what a door you may stop looks
+        // like. See DoorLook.unavailable.
+        val canvas = Recorder()
+        val opener = Opener(
+            onPulse = Reply.Ok(Pulsed.Moved(door("opening", true, "stop"))),
+            onLook = Reply.Ok(door("open", false, "close"))
+        )
+
+        val run = launch {
+            pulsing(opener, Pulses(true).next(door("closed", false, "open")), canvas)
+                .interrupt()
+        }
+        runCurrent()
+
+        // EVERY frame of the guard, not just the one after the reply.
+        // The first frame is drawn before the pulse is even sent, and a
+        // tile that sat still for the round trip and then started
+        // moving would have the same dead half-second this is about.
+        assertTrue(
+            "no frame of the guard may be motionless: " +
+                canvas.shown.map { it.describe() },
+            canvas.shown.all { it.motion == Motion.BREATHING }
+        )
+        assertTrue(
+            "and none of them may stop being grey and unpressable: " +
+                canvas.shown.map { it.describe() },
+            canvas.shown.all { it.colour == R.color.polestar_disabled && !it.pressable }
+        )
+
+        // One unbroken breath across the handover from guard to travel.
+        // Nothing here can prove the ANIMATION is continuous - that
+        // belongs to Compose and is pinned by BreathingTest - but this
+        // is the half it rests on: the motion the view is asked for
+        // never leaves BREATHING, so the view is never asked to start a
+        // second breath.
+        advanceTimeBy(2_100)
+        runCurrent()
+        assertEquals(
+            "travel takes the same breath over, in the door's colour",
+            Motion.BREATHING,
+            canvas.shown.last().motion
+        )
+        assertTrue(
+            "every frame from the press to the end of travel is breathing: " +
+                canvas.shown.map { it.describe() },
+            canvas.shown.all { it.motion == Motion.BREATHING }
+        )
+
+        advanceTimeBy(14_000)
+        runCurrent()
+        run.join()
+
+        // And it stops when the app does. A breath left running over a
+        // door nobody is working on is the screen claiming activity.
+        assertEquals(Motion.STEADY, canvas.shown.last().motion)
+    }
+
+    @Test
+    fun `a failed press goes still, because nothing is happening`() = runTest {
+        // The other half of the same rule, and the reason `working` is a
+        // parameter rather than something unavailable() just does. Out
+        // of touch is grey for a different reason: we have stopped. A
+        // tile breathing over a bridge that is not answering would be
+        // promising a retry nobody is running - nothing polls here.
+        val canvas = Recorder()
+        val opener = Opener(
+            onPulse = Reply.Unreachable("Can't reach the garage"),
+            onLook = Reply.Unreachable("Can't reach the garage")
+        )
+
+        val run = launch {
+            pulsing(opener, Pulses(true).next(door("closed", false, "open")), canvas)
+                .interrupt()
+        }
+        runCurrent()
+        advanceTimeBy(FLASH + 100)
+        runCurrent()
+        run.join()
+
+        val settled = canvas.shown.last()
+        assertEquals(Motion.STEADY, settled.motion)
+        assertEquals(R.color.polestar_disabled, settled.colour)
+        assertTrue("pressing IS the retry", settled.pressable)
+    }
+
+    @Test
     fun `a stop part way asks for no guard and shows no grey`() = runTest {
         val canvas = Recorder()
         val opener = Opener(

@@ -83,11 +83,37 @@ class DoorLook {
      * [pressable] is true in exactly one case: out of touch. Pressing IS
      * the retry there - nothing polls - so a control left dead would be
      * a garage that could not be reopened from the car.
+     *
+     * [working] is whether something is HAPPENING behind the grey, and
+     * it is a separate fact from both of the others. Grey says "you may
+     * not press this"; the breath says "and that is because this app is
+     * busy", which is a different sentence from "this app is dead". The
+     * guard had neither - a still grey tile under the words "Opening..."
+     * was the screen contradicting its own status line, and the one
+     * reading somebody takes from a button that has gone still is that
+     * it broke when they pressed it.
+     *
+     * It does NOT make grey into orange, and that distinction is the
+     * whole reason this is a motion and not a colour. Breathing orange
+     * and unpressable was proposed once and rejected: it is visually
+     * identical to a control that can be stopped, which is exactly the
+     * "swallows a press" failure above wearing a nicer coat. The COLOUR
+     * carries whether it answers, the MOTION carries whether anything is
+     * going on, and neither can say the other's thing.
+     *
+     * False for the cases where the grey means we have stopped: a press
+     * that failed, a controller out of touch. Motion over a control this
+     * app is no longer working on is the screen claiming activity that
+     * is not happening - see Appearance.stilled.
      */
-    fun unavailable(caption: String?, pressable: Boolean = false): Appearance {
+    fun unavailable(
+        caption: String?,
+        pressable: Boolean = false,
+        working: Boolean = false
+    ): Appearance {
         return Appearance(
             colour = R.color.polestar_disabled,
-            motion = Motion.STEADY,
+            motion = if (working) Motion.BREATHING else Motion.STEADY,
             caption = caption,
             pressable = pressable
         )

@@ -130,7 +130,17 @@ class Pulsing(
         // orange first, then greying half a second later, was the app
         // contradicting itself in front of the owner. It read as the
         // control having broken immediately after being pressed.
-        canvas.show(if (guarded) look.unavailable(null) else look.asking(requested.intent))
+        //
+        // Breathing from here too, and it is the same frame's business:
+        // the guard is a thing this app is DOING, and a still tile said
+        // the opposite for as long as it lasted.
+        canvas.show(
+            if (guarded) {
+                look.unavailable(null, working = true)
+            } else {
+                look.asking(requested.intent)
+            }
+        )
 
         return when (val reply = opener.pulse(requested)) {
             is Reply.Ok -> said(reply.value, requested)
@@ -217,14 +227,18 @@ class Pulsing(
     private suspend fun travelled(door: DoorStatus, requested: Pulse): Press {
         believed = door
         if (guarded) {
-            // Already grey since the press - this redraw is a no-op the
-            // canvas drops. Stated anyway so this routine does not
-            // depend on what some earlier line happened to leave on
-            // screen.
+            // Already grey and already breathing since the press - only
+            // the caption is new here. Every property is restated
+            // anyway, so this routine does not depend on what some
+            // earlier line happened to leave on screen.
             // The door's OWN words, so grey is legible rather than
             // looking like a control that died on being pressed. It is
             // the one thing the silent guard could not say.
-            canvas.show(look.unavailable(door.label))
+            //
+            // The breath carries straight through into the orange of
+            // the traverse below without a hitch in it, and nothing
+            // here arranges that - see ControlTile.alphaFor.
+            canvas.show(look.unavailable(door.label, working = true))
             if (!pause((requested.openGuardSeconds * MILLIS_PER_SECOND).toLong())) {
                 return handedOver()
             }
