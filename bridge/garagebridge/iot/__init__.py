@@ -43,7 +43,7 @@ from __future__ import annotations
 from ..fields import Field, FieldSet
 
 
-from .io_t_device import IoTDevice
+from .iot_device import IoTDevice
 from .probe_result import ProbeResult
 
 

@@ -1,0 +1,10 @@
+Item,Qty,Manufacturer part,Digi-Key part,Verified,Notes
+PhotoMOS relay 1 Form A,2,AQY212GH,255-2680-ND,Yes,"Panasonic, 4-DIP. The thing that presses the dongle. MOSFET output - no polarity, no voltage drop. One spare, because a reorder costs another $15 of freight. Not three - the socket means it never meets the iron"
+Resistor 470 ohm 1/4W,5,CFR-25JB-52-470R,470QBK-ND,Yes,Series resistor for the photoMOS LED - about 4.5mA from a 3.3V GPIO
+Resistor 10k ohm 1/4W,5,CFR-25JB-52-10K,13-CFR-25JB-52-10K-ND,Yes,"Two for the reed pull-ups, one as the pull-DOWN on the relay GPIO so it stays open through boot"
+GPIO extension cable 40-pin 150mm,1,4823,1528-4823-ND,Yes,"Adafruit. SOCKET end pushes onto the Pi header, PLUG end goes to the socket below. Exits the metal case through the existing slot. NEITHER END IS KEYED - mark pin 1 on both ends and on the board"
+Socket header 2x20 female,2,PPTC202LFBN-RC,S6104-ND,Yes,Solders to the perfboard. Receives the plug end of the cable above
+Prototyping board pad-per-hole,1,8029,V2025-ND,Yes,"Vector. 76.2 x 50.8mm, plated through-hole, 0.1 inch. PAD PER HOLE - not the common-bus pattern, which would short the header pins together"
+DIP socket 8-position,2,ED08DT,ED3044-5-ND,Yes,"On Shore, 0.3 inch row spacing. The 4-pin photoMOS plugs into ONE END - socket pins 1,2,7,8 - so link only those and leave 3-6 unconnected, making the wrong end dead rather than wrong. SOLDER THIS, NOT THE CHIP: the semiconductor never meets the iron, and a dead photoMOS swaps out without desoldering. Tin contacts are fine here - a socket is a static joint, not a switching contact"
+Terminal block 4-position screw,1,1935187,277-1579-ND,Yes,"Phoenix Contact, 5mm pitch, side entry. Lands the alarm cable - both reed pairs"
+Terminal block 2-position screw,1,1729018,277-1236-ND,Yes,"Phoenix Contact, 5mm pitch, side entry. Lands the two dongle leads"

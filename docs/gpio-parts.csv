@@ -1,0 +1,12 @@
+Where,Item,Qty,Est CAD,Notes
+Garage,Wide-gap overhead-door contact + magnet,1,20,"Top sensor. Mounts on the opener rail with the magnet on the shuttle, both axes along the rail, offset sideways"
+Garage,Junction box + 4-way terminal block,1,10,Replaces the MSG100 terminal block. Both sensors and the run meet here
+Garage,Lever nuts (Wago 221) or crimps + heatshrink,1 pack,6,Splicing the bottom sensor tail to the run inside the junction box
+Garage,Insulated cable staples or zip-tie mounts,10,5,10ft ceiling run and 5ft drop
+Garage,Non-ferrous standoffs or plastic mounting block,2,5,Lift switch and magnet off the steel rail and shuttle - ferrous mass shunts the flux and cuts the working gap
+Run,22/4 CL2-rated alarm cable,25 ft,20,15ft of route plus slack. Sold in 150ft rolls. CL2 because it goes inside a wall
+Run,Firestop caulk or putty pad,1,8,The garage-to-house wall is a fire separation - seal the penetration
+Pi side,1-channel mechanical relay module,1,6,Must be specified for Raspberry Pi / 3.3V trigger. Generic 3.3V/5V compatible modules often will not pull in reliably from a Pi GPIO
+Pi side,GPIO screw-terminal breakout board,1,10,So the alarm cable lands on screws rather than Dupont pins
+Pi side,Resistors 4.7k-10k ohm,2,1,Pull-ups on the two reed inputs - the Pi internal pull-ups are ~50k and too weak for the run
+Pi side,Project box,1,8,Houses the relay and the dongle. Mount with the battery door still reachable
