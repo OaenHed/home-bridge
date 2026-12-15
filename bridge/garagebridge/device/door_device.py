@@ -54,6 +54,42 @@ class DoorDevice(abc.ABC):
         """
         return True
 
+    @property
+    def pulse_spacing_seconds(self) -> float:
+        """How long after a request this device will eat the next one.
+
+        Zero, and that is the honest default: a dry contact across the
+        opener's button terminals has no such window. It closes whenever
+        it is told to, and the Chamberlain logic board on the other side
+        of it acts on every closure - which is why the wall button can
+        stop a door and reverse it in the same second.
+
+        It is asked of the DEVICE for the same reason [pulses] is, and
+        the reason is not symmetry. This number spent its life as one
+        constant on DoorController, applied to every door the bridge
+        drives, and the incident that justified it - a door pressed
+        again a second after being stopped, the trigger swallowed, the
+        bridge then describing thirteen seconds of travel that never
+        happened - was LATER ATTRIBUTED TO THE MSG100 dropping a
+        repeated command rather than to the opener. So the controller
+        was enforcing one module's defect against hardware that does not
+        have it, and the owner met it as a garage door that refused to
+        reverse.
+
+        A press inside the window is refused and says so. That is worth
+        having where the window is real: a pulse the bridge believes
+        landed is worse than one it never sent. It is worth nothing
+        where the window is imaginary, and there it is indistinguishable
+        from a bug.
+
+        **Information about the hardware, not a policy about doors.** A
+        device that knows it swallows repeats says how long for; nobody
+        asks its owner, and no number here is typed into a form. See
+        MerossLanDoorDevice, which is the one implementation that
+        returns anything but zero.
+        """
+        return 0.0
+
     async def probe(self) -> ProbeResult:
         """Whether this piece of hardware is there, asked now.
 

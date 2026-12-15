@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import pytest
-from conftest import FakeClock
+from conftest import BETWEEN_PRESSES, FakeClock
 
 from garagebridge.device import DeviceUnreachable, DoorDevice, SensorReading
-from garagebridge.door_controller import DEFAULT_PULSE_SPACING_SECONDS as SPACING
 from garagebridge.door_controller import DoorController
 from garagebridge.doorstate import Direction, DoorPosition, NextAction
 from garagebridge.garagedoor import PressResult
@@ -133,10 +132,12 @@ async def test_a_stopped_door_reverses_on_the_next_press(clock):
     await controller.refresh()
     await controller.press()  # stop partway while opening
 
-    # The gap is part of the behaviour, not scaffolding for the test. An
-    # opener ignores a trigger arriving on the heels of the last one, so
-    # the bridge will not send one - see DEFAULT_PULSE_SPACING_SECONDS.
-    clock.advance(SPACING)
+    # The gap lets the simulated opener's own debounce clear, so this
+    # test exercises the reversal rather than a swallowed pulse. It is
+    # NOT the controller holding anything back any more: a dry contact
+    # declares no swallowing window, so nothing here is spaced. See
+    # DoorDevice.pulse_spacing_seconds.
+    clock.advance(BETWEEN_PRESSES)
     outcome = await controller.press()
 
     assert outcome.result is PressResult.PRESSED

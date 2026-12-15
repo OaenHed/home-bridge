@@ -184,13 +184,28 @@ and the opener's own 15-minute overtime close all move a sensor.
 
 ## 4. Delays and guards — all of them suspect
 
-- **`DEFAULT_PULSE_SPACING_SECONDS` = 1.5** still applies to presses that
-  *start* the door. Its justification is weak: the incident behind it
-  ("pressed again a second later and the opener ate it", 2026-11-23) was
-  later attributed to the MSG100 dropping a repeat, not to the logic
-  board. On a pulsing device there is no measured debounce at all.
-  **Consider removing it entirely once the real hardware is in.**
-- **A stop is never refused** as of `dd23428`. Keep it that way.
+- **The pulse spacing now belongs to the device** (2026-12-15), and is
+  **zero for anything but an MSG100**. It was
+  `DEFAULT_PULSE_SPACING_SECONDS = 1.5` on `DoorController`, applied to
+  every door the bridge drove, and this entry already said its
+  justification was weak: the incident behind it ("pressed again a
+  second later and the opener ate it", 2026-11-23) was later attributed
+  to the MSG100 dropping a repeat, not to the logic board.
+
+  It did not wait for the real hardware to cost something. The owner
+  stopped the door part way, pressed to close, and was refused — 1.456s
+  after the stop, with 44ms of the window left, over a simulated dry
+  contact that swallows nothing. *"Reversing shouldn't be blocked since
+  the Chamberlain opener doesn't impose this restriction."*
+
+  So it is asked of the device: `DoorDevice.pulse_spacing_seconds`,
+  0.0 by default, `1.5` returned by `MerossLanDoorDevice` alone. The
+  GPIO board inherits the default and needs no decision. See
+  `test_spacing.py`, which now has a fixture per answer.
+- **A stop is never refused** as of `dd23428`. Keep it that way — and
+  note it is a separate carve-out from the above, still needed, because
+  a module that *does* swallow repeats must not be able to refuse a
+  stop.
 - **`open_guard_seconds` is inert** and should be removed — from
   `DoorController`, from `GarageDoor.press`'s signature, and from the
   client that sends it on every press. It arms on one press (opening a

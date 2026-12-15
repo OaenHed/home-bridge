@@ -8,7 +8,6 @@ from garagebridge.activity import ActivityLog
 from garagebridge.api import create_app
 from garagebridge.catalogue import Catalogue
 from garagebridge.declared import DeclaredDevices
-from garagebridge.door_controller import DEFAULT_PULSE_SPACING_SECONDS as SPACING
 from garagebridge.door_controller import DoorController
 from garagebridge.drivers import DeviceTypes
 from garagebridge.enrolment_policy import EnrolmentPolicy
@@ -115,9 +114,10 @@ async def test_a_door_at_rest_is_never_refused(client, clock):
     rule stands everywhere else - no 409 for disagreeing with the
     caller, which is what this is here to pin.
 
-    A press inside the pulse spacing is also refused, but that is about
-    the opener's input rather than about arguing. See
-    DEFAULT_PULSE_SPACING_SECONDS.
+    A press inside a swallowing module's window is also refused, but
+    that is about the module's input rather than about arguing - and it
+    only arises on hardware that has such a window. See
+    DoorDevice.pulse_spacing_seconds.
     """
     async with client:
         for _ in range(5):

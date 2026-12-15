@@ -54,6 +54,16 @@ SAME_NETWORK = "Ensure that it's on the same network as this device."
 # once, and the bridge gets on with reading the door.
 WINDOW_TIMEOUT_SECONDS = 2.0
 
+# How long this module swallows a repeated command for. Named so a test
+# can state the figure it is exercising; the reasoning is on
+# MerossLanDoorDevice.pulse_spacing_seconds.
+#
+# It lived on DoorController as DEFAULT_PULSE_SPACING_SECONDS and
+# applied to every door the bridge drove, which is how a Chamberlain
+# opener reached through a dry contact came to refuse a reversal it has
+# no trouble with. Here it governs the one device it was ever about.
+PULSE_SPACING_SECONDS = 1.5
+
 
 class MerossLanDoorDevice(DoorDevice):
     def __init__(
@@ -150,6 +160,31 @@ class MerossLanDoorDevice(DoorDevice):
         and it is a wiring job rather than a code one.
         """
         return False
+
+    @property
+    def pulse_spacing_seconds(self) -> float:
+        """A second and a half, and this module is why the number exists.
+
+        What a logic board does with a trigger arriving too soon was the
+        first theory; it was wrong. The incident - a door stopped
+        halfway, pressed again 1.0s later, then reported closing for
+        thirteen seconds before the bridge invented a close that had
+        failed, over a door that had not moved since the stop - was
+        attributed to the MSG100 dropping a repeated command. So the
+        window belongs here, on the module that drops them, rather than
+        on the controller that used to apply it to everything.
+
+        Specified rather than measured, and comfortably longer than any
+        debounce actually observed. Keeping it is not a claim that the
+        exact figure is right; it is that this device demonstrably eats
+        a quick repeat, and a pulse the bridge believes landed is worse
+        than one it never sent.
+
+        NOT [repeat_window_seconds], which is the module's own door
+        timer, is read off the module, and decides nothing. These two
+        were one comment for a while and the confusion cost a week.
+        """
+        return PULSE_SPACING_SECONDS
 
     @property
     def repeat_window_seconds(self) -> float:

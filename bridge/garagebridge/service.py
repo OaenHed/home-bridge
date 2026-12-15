@@ -22,7 +22,6 @@ from .catalogue import Catalogue
 from .config import BridgeConfig, state_file
 from .declared import DeclaredDevices, specs_from_config
 from .device import SystemClock
-from .door_controller import DEFAULT_PULSE_SPACING_SECONDS
 from .drivers import DeviceTypes, UnknownModel
 from .enrolment_policy import EnrolmentPolicy
 from .external_address import ExternalAddress
@@ -129,13 +128,14 @@ async def run(config: BridgeConfig) -> None:
     # timestamps and inference, which is guessing about a thing attached
     # to a garage door.
     #
-    # The spacing goes with it because that was the question twice: it
-    # is the floor under every pulse, and a bridge that had lost it
-    # would look completely normal until two presses landed together.
+    # The spacing used to be printed here, as one figure for the whole
+    # bridge. It is not one figure any more - it belongs to whatever is
+    # on the end of each wire - so each door now says its own on the way
+    # up, under its own logger. Same question, answerable per door
+    # instead of answered wrongly for all of them. See DoorController.
     LOGGER.info(
-        "garagebridge starting: %s, pulse spacing %.1fs",
+        "garagebridge starting: %s",
         Revision(Path(__file__).resolve().parents[1] / "REVISION").describe(),
-        DEFAULT_PULSE_SPACING_SECONDS,
     )
 
     # Said once, at startup, where somebody reading the journal to find

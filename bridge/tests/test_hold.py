@@ -30,9 +30,8 @@ surface and honoured another against the same door.
 from __future__ import annotations
 
 import pytest
-from conftest import FakeClock
+from conftest import BETWEEN_PRESSES, FakeClock
 
-from garagebridge.door_controller import DEFAULT_PULSE_SPACING_SECONDS as SPACING
 from garagebridge.door_controller import DoorController
 from garagebridge.doorstate import DoorPosition, NextAction
 from garagebridge.garagedoor import PressResult
@@ -253,44 +252,47 @@ async def test_the_guard_is_a_standing_instruction_not_a_prediction(door, clock)
 
     # But it does not refuse the press that STOPS the door - see
     # test_the_guard_does_not_refuse_a_STOP.
-    clock.advance(SPACING + 0.25)
+    clock.advance(BETWEEN_PRESSES + 0.25)
     assert (await controller.press(open_guard_seconds=GUARD)).result is (
         PressResult.PRESSED
     )
     assert controller.status.position is DoorPosition.STOPPED
 
-    # What it DOES refuse is the press after that - the reversal, which
+    # And it does not refuse the reversal either, even though that press
     # is the one its reasoning was about. Stopped partway is already off
-    # the floor, so the guard declines the occasion and what remains is
-    # the pulse spacing: the same instruction sent, a different answer.
-    assert (await controller.press(open_guard_seconds=GUARD)).result is PressResult.HELD
-    clock.advance(SPACING)
+    # the floor, so the guard declines the occasion: the same instruction
+    # sent, a different answer, which is the whole claim here.
+    #
+    # It used to be HELD at this line, by the pulse spacing rather than
+    # by the guard - one controller-wide number applied to a dry contact
+    # that swallows nothing. The owner met that as a door which would
+    # not reverse. See test_spacing.py.
+    clock.advance(BETWEEN_PRESSES)
     assert (await controller.press(open_guard_seconds=GUARD)).result is (
         PressResult.PRESSED
     )
+    assert controller.status.position is DoorPosition.CLOSING
 
 
 async def test_a_press_that_asks_for_no_guard_gets_none(door, clock):
-    """No floor under the GUARD. The bridge still obeys the caller.
+    """No floor under the GUARD. The bridge obeys the caller.
 
-    What it does not mean, and did not used to have to say: that a press
-    may follow another instantly. The pulse spacing is a separate pause
-    for a separate reason - the opener ignores a trigger that arrives too
-    soon, and a pulse the bridge assumed landed is worse than one it
-    never sent. The guard is about people; the spacing is about
-    hardware, and the bridge owns hardware facts the way it owns the
-    close grace.
+    Ask for nothing and nothing is what the bridge adds - on this
+    hardware there is no second pause underneath for it to land on.
+
+    There used to be. The caveat here read "asking for no guard buys
+    nothing shorter than the spacing", because a controller-wide window
+    sat under every press whatever was on the wire. That window belongs
+    to the device now and a dry contact declares none, so the caller's
+    nothing is honoured as nothing. A module that does swallow repeats
+    still imposes its own, and that is tested against a device which
+    actually has one - see test_spacing.py.
     """
     controller = build(door, clock)
     await controller.refresh()
 
     await controller.press(NextAction.OPEN)
 
-    # Asking for no guard buys nothing shorter than the spacing...
-    assert (await controller.press()).result is PressResult.HELD
-
-    # ...and nothing longer than it either, which is the actual claim.
-    clock.advance(SPACING)
     assert (await controller.press()).result is PressResult.PRESSED
 
 

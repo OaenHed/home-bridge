@@ -18,10 +18,9 @@ happens the worst this can do is flash for the wrong length.
 from __future__ import annotations
 
 import pytest
-from conftest import FakeClock
+from conftest import BETWEEN_PRESSES, FakeClock
 
 from garagebridge.device import DoorDevice, SensorReading
-from garagebridge.door_controller import DEFAULT_PULSE_SPACING_SECONDS as SPACING
 from garagebridge.door_controller import DoorController
 from garagebridge.doorstate import DoorPosition, NextAction
 from garagebridge.simulated import SimulatedDoorDevice
@@ -84,7 +83,7 @@ async def test_a_reversal_only_promises_the_distance_it_has_to_cover(door, clock
     await controller.press()  # start closing
     clock.advance(2.5)
     await controller.press()  # stop it, about a fifth of the way down
-    clock.advance(SPACING)    # a pulse needs room; see the controller
+    clock.advance(BETWEEN_PRESSES)    # a pulse needs room; see the controller
     reversal = (await controller.press()).status
 
     assert reversal.position is DoorPosition.OPENING
@@ -109,7 +108,7 @@ async def test_the_bridge_believes_its_own_estimate(door, clock):
     await controller.press()
     clock.advance(2.5)
     await controller.press()
-    clock.advance(SPACING)
+    clock.advance(BETWEEN_PRESSES)
     promised = (await controller.press()).status.travel_seconds
 
     # Exactly what a client does: wait the number it was given, then look.
@@ -152,11 +151,16 @@ async def test_a_door_whose_position_is_unknown_promises_a_full_traverse(clock):
 async def test_the_estimate_never_collapses_to_nothing(door, clock):
     """A door caught a hair from the end still flashes long enough to see.
 
-    Built with no pulse spacing, and that is the point of the parameter:
-    this test is about the FLOOR under a travel estimate, and the only
-    way to produce a hair's travel is two pulses closer together than
-    any opener would accept. Leaving the spacing in would mean testing
-    the spacing instead - twice, since it has tests of its own.
+    This test needs two pulses closer together than any swallowing
+    module would accept, because that is the only way to produce a
+    hair's travel - and it is about the FLOOR under a travel estimate,
+    not about the spacing, which has tests of its own.
+
+    It used to ask the controller for `pulse_spacing_seconds=0.0` to get
+    that. The argument is gone and nothing replaced it: the window
+    belongs to the device now, and this fixture's device is a dry
+    contact, which declares none. The test gets what it always wanted by
+    saying nothing at all.
     """
     controller = DoorController(
         device=door,
@@ -164,7 +168,6 @@ async def test_the_estimate_never_collapses_to_nothing(door, clock):
         open_seconds=OPEN_SECONDS,
         close_seconds=CLOSE_SECONDS,
         close_grace_seconds=GRACE,
-        pulse_spacing_seconds=0.0,
     )
     await controller.refresh()
 

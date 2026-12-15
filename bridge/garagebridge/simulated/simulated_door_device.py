@@ -6,7 +6,6 @@ Its family, and why it is shaped this way, is in garagebridge.simulated.
 from __future__ import annotations
 
 from ..device import Clock, DoorDevice, SensorReading
-from ..door_controller import DEFAULT_PULSE_SPACING_SECONDS
 from ..doorstate import Direction, DoorPosition
 from ..iot import ProbeResult
 
@@ -15,11 +14,20 @@ CLOSED_ENOUGH = 0.01
 
 
 # What a logic board does with a trigger that arrives too soon: nothing.
-# Imitated here because the bridge was caught by it on a real opener -
-# see _pulse. Deliberately shorter than the controller's own spacing, so
-# the margin between "the bridge will not send it" and "the opener would
-# have eaten it" is visible rather than exactly nil.
-OPENER_DEBOUNCE_SECONDS = DEFAULT_PULSE_SPACING_SECONDS / 3
+# Imitated here because the bridge was thought to have been caught by it
+# on a real opener - see _pulse.
+#
+# Its own number now. It used to be a third of the controller's spacing,
+# which made it a derived quantity of a figure that has since moved to
+# the device that actually owns it (MerossLanDoorDevice) - so the
+# division expressed a relationship that no longer exists.
+#
+# Half a second, and NOT measured. The owner reports the real opener
+# stopping and reversing immediately from the wall button, which puts
+# the true figure at or near zero; this is kept only so a test can
+# exercise what a swallowed pulse does to the bridge. Nothing in the
+# bridge predicts from it.
+OPENER_DEBOUNCE_SECONDS = 0.5
 
 
 OBSTRUCTION_AT = 0.5
@@ -53,11 +61,23 @@ class SimulatedDoorDevice(DoorDevice):
         # are reachable from a test; nothing depends on it being right,
         # because nothing in the bridge predicts from it.
         repeat_window_seconds: float = 20.0,
+        # How long this fake module swallows a second request, as far as
+        # the CONTROLLER is concerned.
+        #
+        # Zero by default, matching a dry contact, and deliberately not
+        # tied to `pulses` above. They are two different claims about
+        # one piece of hardware - whether a request becomes a button
+        # press, and whether a quick second one is eaten - and a
+        # simulator that derived either from the other could not
+        # reproduce the MSG100, which fails both independently. A test
+        # that wants the swallowing module asks for it.
+        pulse_spacing_seconds: float = 0.0,
     ) -> None:
         self._clock = clock
         self._travel_seconds = travel_seconds
         self._pulses = pulses
         self._repeat_window = repeat_window_seconds
+        self._pulse_spacing = pulse_spacing_seconds
         # What the module is holding, and when it was told. See request:
         # this, not the reed switch, is what a command has to differ
         # from while it is fresh.
@@ -86,6 +106,18 @@ class SimulatedDoorDevice(DoorDevice):
         the exact fault that put a door on the floor.
         """
         return self._pulses
+
+    @property
+    def pulse_spacing_seconds(self) -> float:
+        """Whatever it was built with, which is nothing unless asked.
+
+        The opposite default to [pulses], and not an inconsistency. A
+        simulator that cannot be stopped reproduces a real limitation;
+        a simulator that refuses to reverse reproduces a bug the owner
+        reported, and making that the default would bake it into every
+        test that did not think about it.
+        """
+        return self._pulse_spacing
 
     def wall_button(self) -> None:
         """Somebody in the garage pressed the button on the wall.
@@ -176,11 +208,20 @@ class SimulatedDoorDevice(DoorDevice):
         opener ate the press while the bridge spent a travel time
         describing a door that never moved.
 
-        Shorter than DEFAULT_PULSE_SPACING_SECONDS on purpose. The
-        controller's spacing is what keeps a press from ever reaching
-        this window; the two being equal would make that margin
-        invisible, and a simulator that only just fails to reproduce a
-        fault is no better than one that cannot.
+        Shorter than the Meross's own swallowing window on purpose (see
+        meross.PULSE_SPACING_SECONDS). Where that window applies it is
+        what keeps a press from ever reaching this one; the two being
+        equal would make the margin invisible, and a simulator that only
+        just fails to reproduce a fault is no better than one that
+        cannot.
+
+        Note what it is NOT evidence of. This models the original theory
+        - that the OPENER eats a quick repeat - and that theory was
+        later attributed to the module instead. A dry contact built on
+        this simulator therefore still refuses a pulse inside half a
+        second, which the real opener is reported not to do. It is kept
+        because a swallowed pulse has to be reproducible SOMEWHERE for
+        the handling of one to be testable at all.
         """
         now = self._clock.monotonic()
         if now - self._last_pulse < OPENER_DEBOUNCE_SECONDS:

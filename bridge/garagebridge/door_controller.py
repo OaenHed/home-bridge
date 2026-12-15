@@ -75,26 +75,25 @@ MIN_TRAVEL_SECONDS = 1.0
 # IS on file falls back to the same number this class would have used.
 DEFAULT_CLOSE_GRACE_SECONDS = 5.0
 
-# How long the bridge leaves between pulses of its own.
+# DEFAULT_PULSE_SPACING_SECONDS lived here and is gone, along with the
+# constructor argument that carried it.
 #
-# What a logic board does with a trigger that arrives too soon: nothing.
-# A pulse sent inside that gap is worse than no pulse at all, because it
-# is assumed to have landed (see _apply_expected_effect) and the door
-# then spends a whole travel time being described as moving when it
-# never left. A door was stopped halfway, pressed again 1.0s later, and
-# reported closing for thirteen seconds before the bridge invented a
-# close that had failed - over a door that had not moved since the stop.
+# It was one number applied to every door this bridge drives, and it was
+# never a fact about a door. The incident behind it - stopped halfway,
+# pressed again 1.0s later, the trigger swallowed, then thirteen seconds
+# of reported travel over a door that had not moved - was attributed to
+# the MSG100 dropping a repeated command, not to the opener's logic
+# board. The constant outlived that finding by some months.
 #
-# Specified rather than measured, and comfortably longer than any
-# debounce actually observed. A press inside it is REFUSED and says so,
-# which is the one thing the bridge can do honestly. Pretending is what
-# it did before.
+# What it cost: a Chamberlain opener reached through a dry contact has
+# no such window, and the owner met the leftover as a door that refused
+# to reverse out of a stop. "Reversing shouldn't be blocked since the
+# Chamberlain opener doesn't impose this restriction" - and the bridge
+# had no business imposing one on its behalf.
 #
-# NOT the module's own door timer, which is a different number with a
-# different owner and is asked of the device - see
-# DoorDevice.repeat_window_seconds. These two were one comment for a
-# while and the confusion cost a week.
-DEFAULT_PULSE_SPACING_SECONDS = 1.5
+# So the window is asked of the device, which is whose it is. See
+# DoorDevice.pulse_spacing_seconds, and MerossLanDoorDevice, which is
+# the one implementation that returns anything but zero.
 
 
 class DoorController(GarageDoor):
@@ -110,10 +109,6 @@ class DoorController(GarageDoor):
         open_seconds: float = 12.0,
         close_seconds: float = 11.0,
         close_grace_seconds: float = DEFAULT_CLOSE_GRACE_SECONDS,
-        # Not asked for on the Add form either, and for the same reason
-        # as the grace: it is the bridge's tolerance of the hardware, not
-        # a fact about anybody's door.
-        pulse_spacing_seconds: float = DEFAULT_PULSE_SPACING_SECONDS,
         offline_after_failures: int = 3,
         # Two minutes, not thirty seconds. The offer has to survive
         # somebody reading a warning, deciding, and reaching for the
@@ -129,7 +124,6 @@ class DoorController(GarageDoor):
         self._open_seconds = open_seconds
         self._close_seconds = close_seconds
         self._close_grace_seconds = close_grace_seconds
-        self._pulse_spacing_seconds = pulse_spacing_seconds
         # What the module was last told, and when.
         self._offline_after_failures = offline_after_failures
         self._confirm_window = confirm_window_seconds
@@ -534,10 +528,11 @@ class DoorController(GarageDoor):
                     seconds_remaining=self._hold_until - now,
                 )
 
-            # The spacing, which NEVER refuses a stop.
+            # The spacing, which NEVER refuses a stop, and which most
+            # hardware does not ask for at all.
             #
-            # It exists so the bridge does not send a trigger the opener
-            # would ignore and then believe it landed. That is worth
+            # It exists so the bridge does not send a trigger the DEVICE
+            # would swallow and then believe it landed. That is worth
             # having for a press which STARTS the door: a lost one leaves
             # the bridge describing a travel that never happened.
             #
@@ -548,10 +543,14 @@ class DoorController(GarageDoor):
             # for a second and a half, behind a greyed button, is the
             # bridge inventing a restriction the hardware does not have.
             #
-            # The number itself rests on less than it looks: the incident
-            # behind it - pressed again a second later and the opener ate
-            # it - was later attributed to the MSG100 dropping a repeated
-            # command rather than to the logic board.
+            # The reversal OUT of a stop was the other half of that same
+            # sentence and did not get the same treatment - so a door
+            # was stopped part way, pressed to close, and refused with
+            # 44ms left to run. It needs no special case here: a device
+            # with no swallowing window sets no window, so `now` is
+            # never inside one. The exemption below is still only about
+            # the stop, which must work even on a module that does eat
+            # repeats.
             if now < self._spacing_until:
                 if self._next_press().action is NextAction.STOP:
                     self._log.info("spacing ignored - a stop is never refused")
@@ -624,23 +623,28 @@ class DoorController(GarageDoor):
             self._close_failed = False
             self._apply_expected_effect(press)
 
-            # EVERY pulse earns a pause now, not only the one off the
-            # floor. Two reasons for one mechanism, and the longer wins:
+            # Two reasons for one mechanism, and the longer wins:
             #
-            #   the spacing   the opener ignores a trigger that arrives
-            #                 too soon after the last, and a pulse the
-            #                 bridge assumed landed is worse than one it
-            #                 never sent - see DEFAULT_PULSE_SPACING_SECONDS
+            #   the spacing   this DEVICE swallows a trigger arriving too
+            #                 soon after the last, and a pulse the bridge
+            #                 assumed landed is worse than one it never
+            #                 sent. Usually zero, because usually the
+            #                 hardware has no such window - see
+            #                 DoorDevice.pulse_spacing_seconds
             #   the guard     a press that lifted the door off the floor
             #                 must not be reversed into the concrete by
             #                 the next one. The caller's number, honoured
             #                 as given
             #
+            # With a dry contact on the wire the spacing is zero and only
+            # the guard ever sets anything, which is the whole of what
+            # this bridge should be imposing on a Chamberlain opener.
+            #
             # A door is only lifted off the floor by the press that
             # opens a SHUT one, which is the single-command form and the
             # only press that becomes OPENING from CLOSED.
             self._held_interruption = None
-            settle = self._pulse_spacing_seconds
+            settle = self._device.pulse_spacing_seconds
             if press.becomes is DoorPosition.OPENING and sensor_was_closed                     and open_guard_seconds > settle:
                 settle = open_guard_seconds
                 self._log.info("opening - guarded for %.1fs", open_guard_seconds)

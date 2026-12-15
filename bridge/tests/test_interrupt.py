@@ -30,10 +30,9 @@ pressed anyway.
 from __future__ import annotations
 
 import pytest
-from conftest import FakeClock
+from conftest import BETWEEN_PRESSES, FakeClock
 
 from garagebridge.device import DoorDevice, SensorReading
-from garagebridge.door_controller import DEFAULT_PULSE_SPACING_SECONDS as SPACING
 from garagebridge.door_controller import DoorController
 from garagebridge.doorstate import DoorPosition, NextAction
 from garagebridge.garagedoor import PressResult
@@ -281,7 +280,7 @@ async def test_a_door_stopped_partway_accepts_the_offer_it_made(door, clock):
     await controller.press()              # opening
     clock.advance(5)
     await controller.press()              # stopped partway
-    clock.advance(SPACING)                # a pulse needs room; see the controller
+    clock.advance(BETWEEN_PRESSES)                # a pulse needs room; see the controller
     status = await controller.refresh()
 
     assert status.position is DoorPosition.STOPPED
