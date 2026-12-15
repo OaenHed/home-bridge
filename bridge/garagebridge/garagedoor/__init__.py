@@ -44,12 +44,14 @@ from ..fields import NUMBER, Field
 from ..iot import IDENTITY_FIELDS, IoTDevice
 
 
+from .press_interlock import PressInterlock
 from .garage_door import GarageDoor
 from .press_outcome import PressOutcome
 from .press_result import PressResult
 
 
 __all__ = [
+    "PressInterlock",
     "GarageDoor",
     "PressOutcome",
     "PressResult",

@@ -30,14 +30,16 @@ from ..garagedoor import DOOR_FIELDS, GarageDoor
 
 
 from .simulated_door import SimulatedDoor
-from .simulated_door_device import CLOSED_ENOUGH
-from .simulated_door_device import OBSTRUCTION_AT
-from .simulated_door_device import OPENER_DEBOUNCE_SECONDS
+from .simulated_opener import CLOSED_ENOUGH
+from .simulated_opener import OBSTRUCTION_AT
+from .simulated_opener import OPENER_DEBOUNCE_SECONDS
 from .simulated_door_device import SimulatedDoorDevice
+from .simulated_opener import SimulatedOpener
 from .simulated_door_driver import SIMULATED_DOOR_FIELDS, SimulatedDoorDriver
 
 
 __all__ = [
+    "SimulatedOpener",
     "SIMULATED_DOOR_FIELDS",
     "CLOSED_ENOUGH",
     "OPENER_DEBOUNCE_SECONDS",

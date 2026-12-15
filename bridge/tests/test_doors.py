@@ -39,6 +39,7 @@ from garagebridge.meross.meross_door_driver import MerossDoorDriver
 from garagebridge.phrase import EnrolmentPhrase
 from garagebridge.service import build_catalogue
 from garagebridge.token_authenticator import TokenAuthenticator
+from garagebridge.wired import WiredDoor
 from garagebridge.simulated import (
     SimulatedDoor,
     SimulatedDoorDevice,
@@ -906,9 +907,11 @@ device_mac = "c4:e7:ae:2b:e5:b4"
     catalogue = build_catalogue(a_registry(clock), declared)
     assert [d.identifier for d in catalogue.devices] == ["left", "right"]
     assert [d.name for d in catalogue.devices] == ["Left bay", "Right bay"]
-    assert isinstance(catalogue.find("left"), SimulatedDoor)
+    # The simulated entry is a WiredDoor now; the real one is still a
+    # DoorController, because a Meross has to infer its position.
+    assert isinstance(catalogue.find("left"), WiredDoor)
     assert isinstance(catalogue.find("right"), DoorController)
-    assert not isinstance(catalogue.find("right"), SimulatedDoor)
+    assert not isinstance(catalogue.find("right"), WiredDoor)
 
 
 def test_a_removed_door_cannot_come_back(tmp_path, clock):

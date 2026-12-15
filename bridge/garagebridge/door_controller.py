@@ -52,7 +52,7 @@ import asyncio
 import logging
 
 from .device import Clock, DeviceUnreachable, DoorDevice
-from .garagedoor import GarageDoor, PressOutcome, PressResult
+from .garagedoor import GarageDoor, PressInterlock, PressOutcome, PressResult
 from .iot import ProbeResult
 from .doorstate import (
     Direction,
@@ -132,7 +132,7 @@ class DoorController(GarageDoor):
         self._pulse_spacing_seconds = pulse_spacing_seconds
         # What the module was last told, and when.
         self._offline_after_failures = offline_after_failures
-        self._confirm_window = confirm_window_seconds
+        self._interlock = PressInterlock(clock, confirm_window_seconds)
         self._log = logger or logging.getLogger(__name__)
 
         self._position = DoorPosition.UNKNOWN
@@ -150,17 +150,6 @@ class DoorController(GarageDoor):
         self._travelled: float | None = None
         self._travel_expected = open_seconds
         self._lock = asyncio.Lock()
-        # Set when a press was interrupted. While it holds, the next press
-        # goes through whatever it declares - the driver has now been shown
-        # the real state and pressed anyway, which is the informed press the
-        # interrupt existed to get.
-        self._confirm_until = 0.0
-        # Set alongside it. Nothing at all is honoured until this passes.
-        self._hold_until = 0.0
-        # Kept so a press during the hold can be answered with the reason
-        # it is being held, rather than a bare refusal. The caller may be
-        # a different client from the one that was told the first time.
-        self._held_interruption: Interruption | None = None
 
     # -- identity, the part every device shares ---------------------------
     #
@@ -211,7 +200,7 @@ class DoorController(GarageDoor):
         would drift apart silently, and a press arriving into the gap
         would be met by a second interruption with no account of why.
         """
-        return self._confirm_window
+        return self._interlock.confirm_seconds
 
     @property
     def status(self) -> DoorStatus:
@@ -497,32 +486,17 @@ class DoorController(GarageDoor):
 
             now = self._clock.monotonic()
 
-            # The hold, enforced before anything else is considered.
-            #
-            # Checked ahead of the disagreement so that it applies no
-            # matter what the press declares. A press during the hold is
-            # refused on the grounds of the clock alone - re-examining the
-            # door first would let a press that happens to agree slip
-            # through the pause, and the pause is not about agreement. It
-            # is about somebody who cannot see the door being given time
-            # after it did something they did not expect.
-            #
-            # A REFUSED PRESS HAS NO EFFECTS. None at all: it does not
-            # move the door, does not set a hold, does not reset one, and
-            # its own hold_seconds is discarded unread. Everything else
-            # follows from that single rule rather than being a rule of
-            # its own - drumming on the button can neither extend the
-            # pause nor cut it short, because nothing the refused press
-            # asked for happened. Nothing is queued either: a press banked
-            # here and honoured at the end is the very reflex the pause
-            # exists to break, arriving three seconds late.
-            if now < self._hold_until:
-                self._log.info("press held: %.1fs left", self._hold_until - now)
+            # The hold, enforced before anything else is considered -
+            # including what the press declares. See
+            # PressInterlock.holding_for for the whole rule.
+            left = self._interlock.holding_for()
+            if left > 0:
+                self._log.info("press held: %.1fs left", left)
                 return PressOutcome(
                     PressResult.HELD,
                     self.status,
-                    self._held_interruption,
-                    seconds_remaining=self._hold_until - now,
+                    self._interlock.held_interruption,
+                    seconds_remaining=left,
                 )
 
             # Nothing to send, so nothing is sent.
@@ -543,12 +517,14 @@ class DoorController(GarageDoor):
                     seconds_remaining=self._applicable_travel(),
                 )
 
-            interruption = self._disagreement(intent)
+            interruption = self._interlock.disagreement(
+                intent=intent,
+                expected=self._next_press().action,
+                position=self._position,
+                sensor_closed=self._sensor_closed,
+            )
             if interruption is not None:
-                # The caller's number, honoured as given.
-                self._hold_until = now + hold_seconds
-                self._confirm_until = now + self._confirm_window
-                self._held_interruption = interruption
+                self._interlock.interrupted(hold_seconds, interruption)
                 self._log.info(
                     "press interrupted: %s (holding %.1fs)",
                     interruption.message,
@@ -556,9 +532,7 @@ class DoorController(GarageDoor):
                 )
                 return PressOutcome(PressResult.INTERRUPTED, self.status, interruption)
 
-            self._confirm_until = 0.0
-            self._hold_until = 0.0
-            self._held_interruption = None
+            self._interlock.honoured()
 
             # One object per door state, and it carries itself out.
             # What the opener will do, what to believe afterwards and
@@ -598,94 +572,14 @@ class DoorController(GarageDoor):
             # A door is only lifted off the floor by the press that
             # opens a SHUT one, which is the single-command form and the
             # only press that becomes OPENING from CLOSED.
-            self._held_interruption = None
             settle = self._pulse_spacing_seconds
             if press.becomes is DoorPosition.OPENING and sensor_was_closed                     and open_guard_seconds > settle:
                 settle = open_guard_seconds
                 self._log.info("opening - guarded for %.1fs", open_guard_seconds)
-            self._hold_until = now + settle
+            self._interlock.settling(settle)
 
             self._log.info("pressed -> %s", self._position.value)
             return PressOutcome(PressResult.PRESSED, self.status)
-
-    def _disagreement(self, intent: NextAction | None) -> Interruption | None:
-        """Whether this press is for something the door is not ready for.
-
-        The hazard is habit, not staleness. Somebody is working in the
-        garage with the door up; a driver arrives and presses the button
-        because that is what you do when you get home. The screen may well
-        be correct and may well read "Close" - the press is still wrong,
-        because the person pressing it wanted the door OPEN and it already
-        is. Honouring it brings the door down on whoever is under it.
-
-        So the premise checked is what the press is FOR, not what the app
-        happens to be displaying. For a garage door that is "open", and a
-        door that is not shut fails it.
-
-        None means go ahead. Three ways to get there:
-
-        No intent declared - the caller is not claiming anything, so there
-        is nothing to be wrong about. The wall button in the garage is used
-        by someone who can see the door, and is never checked.
-
-        A confirmation is outstanding - the previous press was interrupted,
-        the driver was shown the truth, and this is the deliberate second
-        press. It is honoured whatever it declares.
-
-        The caller's expectation matches what the next pulse will ACTUALLY
-        do. That is the whole check, and it is deliberately the same
-        question `next_action` already answers - an earlier version kept a
-        separate table of which positions each intent required, which
-        disagreed with `next_action` for a door stopped partway and
-        rejected presses the caller had offered correctly. One state
-        machine, one answer.
-
-        UNKNOWN never matches: if we cannot say what a press does, we
-        cannot confirm the caller is right about it.
-
-        There was briefly a second claim here - the position the CALLER
-        believed the door to be in - and it was removed as useless. It
-        could not catch anything this does not: a door that is not closed
-        already fails the open precondition, and a door that IS closed is
-        safe to open regardless of what the caller thought. All it could
-        ever add was an interrupt on a press that was right.
-
-        State flows one way. The bridge tells callers what the door is;
-        callers do not tell the bridge.
-        """
-        if intent is None:
-            return None
-
-        if self._clock.monotonic() < self._confirm_until:
-            return None
-
-        expected = self._next_press().action
-        if intent is expected and expected is not NextAction.UNKNOWN:
-            return None
-
-        return Interruption(
-            message=self._disagreement_message(),
-            recovery_action=expected,
-            sensor_closed=self._sensor_closed,
-            confirm_seconds=self._confirm_window,
-        )
-
-    def _disagreement_message(self) -> str:
-        """What the door is, phrased as the correction it is.
-
-        "Already open" rather than "Open", because the point being made is
-        that it is not what you thought.
-        """
-        return {
-            DoorPosition.CLOSED: "Already closed",
-            DoorPosition.OPENING: "Already opening",
-            DoorPosition.OPEN: "Already open",
-            DoorPosition.CLOSING: "Already closing",
-            DoorPosition.MOVING: "Already moving",
-            DoorPosition.STOPPED: "Stopped partway",
-            DoorPosition.NOT_CLOSED: "Already open",
-            DoorPosition.UNKNOWN: "Position unknown",
-        }[self._position]
 
     def _apply_expected_effect(self, press: DoorPress) -> None:
         """Believe what that pulse did, to be corrected later by the sensor.
