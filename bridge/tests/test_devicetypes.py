@@ -36,9 +36,9 @@ from garagebridge.meross.meross_door_driver import (
     MerossDoorDriver,
     mac_from_uuid,
 )
-from garagebridge.wired import WiredDoor
 from garagebridge.simulated import (
     SIMULATED_DOOR_FIELDS,
+    SimulatedDoor,
     SimulatedDoorDriver,
 )
 
@@ -260,10 +260,7 @@ def test_a_driver_builds_what_it_declared(types, clock):
     )
     name = values.pop("name")
     device = types.build(DeviceSpec("shed", name, driver.model_key, values))
-    # A WIRED door over simulated pins. The simulated MSG100 is still
-    # in the tree but nothing offers it to an owner any more - see
-    # SimulatedDoorDriver.build.
-    assert isinstance(device, WiredDoor)
+    assert isinstance(device, SimulatedDoor)
     assert device.identifier == "shed" and device.name == "Shed"
     assert device.kind == driver.family
 

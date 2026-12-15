@@ -6,9 +6,23 @@ Its family, and why it is shaped this way, is in garagebridge.simulated.
 from __future__ import annotations
 
 from ..device import Clock, DoorDevice, SensorReading
-from ..doorstate import DoorPosition
+from ..door_controller import DEFAULT_PULSE_SPACING_SECONDS
+from ..doorstate import Direction, DoorPosition
 from ..iot import ProbeResult
-from .simulated_opener import SimulatedOpener
+
+
+CLOSED_ENOUGH = 0.01
+
+
+# What a logic board does with a trigger that arrives too soon: nothing.
+# Imitated here because the bridge was caught by it on a real opener -
+# see _pulse. Deliberately shorter than the controller's own spacing, so
+# the margin between "the bridge will not send it" and "the opener would
+# have eaten it" is visible rather than exactly nil.
+OPENER_DEBOUNCE_SECONDS = DEFAULT_PULSE_SPACING_SECONDS / 3
+
+
+OBSTRUCTION_AT = 0.5
 
 
 class SimulatedDoorDevice(DoorDevice):
@@ -41,18 +55,27 @@ class SimulatedDoorDevice(DoorDevice):
         repeat_window_seconds: float = 20.0,
     ) -> None:
         self._clock = clock
+        self._travel_seconds = travel_seconds
         self._pulses = pulses
         self._repeat_window = repeat_window_seconds
-        # The door itself, which this class is only the module in front
-        # of. Everything about how a garage door MOVES belongs to it.
-        self._opener = SimulatedOpener(
-            clock=clock, travel_seconds=travel_seconds, starts_open=starts_open
-        )
         # What the module is holding, and when it was told. See request:
         # this, not the reed switch, is what a command has to differ
         # from while it is fresh.
         self._last_told: DoorPosition | None = None
         self._last_told_at = clock.monotonic()
+        # Far enough back that the first press is never swallowed. A
+        # simulated door that ignored its own first pulse would be
+        # reproducing a fault nobody has.
+        self._last_pulse = clock.monotonic() - OPENER_DEBOUNCE_SECONDS
+        self._travel = 1.0 if starts_open else 0.0  # 0.0 shut, 1.0 fully open
+        self._moving = Direction.NONE
+        # Whichever way it must have been travelling to get where it is.
+        # The opener alternates off this, so a door found open offers
+        # "Close" exactly as the real one does.
+        self._last_direction = Direction.UP if starts_open else Direction.DOWN
+        self._updated_at = clock.monotonic()
+        self.obstruct_next_close = False
+        self._obstructing = False
 
     @property
     def pulses(self) -> bool:
@@ -75,25 +98,113 @@ class SimulatedDoorDevice(DoorDevice):
 
         The remote is the same thing and needs no second method.
         """
-        self._opener.press()
+        self._pulse()
 
-    # -- what the module can see, which it asks the opener ---------------
+    # -- inspection helpers, for tests only ------------------------------
 
     @property
     def travel_fraction(self) -> float:
-        return self._opener.travel_fraction
+        self._advance()
+        return self._travel
 
     @property
     def is_moving(self) -> bool:
-        return self._opener.is_moving
+        self._advance()
+        return self._moving is not Direction.NONE
 
-    @property
-    def obstruct_next_close(self) -> bool:
-        return self._opener.obstruct_next_close
+    # -- the physical door ------------------------------------------------
 
-    @obstruct_next_close.setter
-    def obstruct_next_close(self, value: bool) -> None:
-        self._opener.obstruct_next_close = value
+    def _advance(self) -> None:
+        """Integrate travel, handling direction changes inside one time step.
+
+        The loop matters: tests jump the clock by a whole travel time at
+        once, and a door that reverses off an obstruction has to turn around
+        AT the obstruction and spend the remaining time going back up. A
+        single-shot calculation teleports it past and lands it closed, which
+        is the opposite of what a real opener does.
+        """
+        now = self._clock.monotonic()
+        remaining = now - self._updated_at
+        self._updated_at = now
+
+        while remaining > 0 and self._moving is not Direction.NONE:
+            reachable = remaining / self._travel_seconds
+
+            if self._moving is Direction.UP:
+                room = 1.0 - self._travel
+                if reachable < room:
+                    self._travel += reachable
+                    return
+                self._travel = 1.0
+                self._moving = Direction.NONE
+                remaining -= room * self._travel_seconds
+                continue
+
+            if self._obstructing:
+                room = self._travel - OBSTRUCTION_AT
+                if room <= 0:
+                    self._reverse_off_obstruction()
+                    continue
+                if reachable < room:
+                    self._travel -= reachable
+                    return
+                self._travel = OBSTRUCTION_AT
+                remaining -= room * self._travel_seconds
+                self._reverse_off_obstruction()
+                continue
+
+            room = self._travel
+            if reachable < room:
+                self._travel -= reachable
+                return
+            self._travel = 0.0
+            self._moving = Direction.NONE
+            remaining -= room * self._travel_seconds
+
+    def _reverse_off_obstruction(self) -> None:
+        """A real opener meeting something solid runs all the way back up."""
+        self._obstructing = False
+        self._moving = Direction.UP
+        self._last_direction = Direction.UP
+
+    def _pulse(self) -> None:
+        """One press of the wall button, or none if it came too soon.
+
+        A real logic board ignores a trigger on the heels of the last
+        one, and this imitates that because the bridge got caught by it:
+        a door stopped halfway, pressed again a second later, and the
+        opener ate the press while the bridge spent a travel time
+        describing a door that never moved.
+
+        Shorter than DEFAULT_PULSE_SPACING_SECONDS on purpose. The
+        controller's spacing is what keeps a press from ever reaching
+        this window; the two being equal would make that margin
+        invisible, and a simulator that only just fails to reproduce a
+        fault is no better than one that cannot.
+        """
+        now = self._clock.monotonic()
+        if now - self._last_pulse < OPENER_DEBOUNCE_SECONDS:
+            return
+        self._last_pulse = now
+
+        self._advance()
+
+        if self._moving is not Direction.NONE:
+            self._moving = Direction.NONE  # stops dead, partway
+            return
+
+        if self._travel <= CLOSED_ENOUGH:
+            going = Direction.UP
+        elif self._travel >= 1.0:
+            going = Direction.DOWN
+        else:
+            going = Direction.DOWN if self._last_direction is Direction.UP else Direction.UP
+
+        self._moving = going
+        self._last_direction = going
+        if going is Direction.DOWN and self.obstruct_next_close:
+            self._obstructing = True
+            self.obstruct_next_close = False
 
     # -- the MSG100 in front of it ---------------------------------------
 
@@ -108,7 +219,8 @@ class SimulatedDoorDevice(DoorDevice):
         return ProbeResult(True, "simulated - there is no hardware to find")
 
     async def read(self) -> SensorReading:
-        return SensorReading(fully_closed=self._opener.fully_closed)
+        self._advance()
+        return SensorReading(fully_closed=self._travel <= CLOSED_ENOUGH)
 
     async def request(self, target: DoorPosition) -> None:
         """Fires the relay only when the state is new on BOTH counts.
@@ -133,14 +245,17 @@ class SimulatedDoorDevice(DoorDevice):
         A door on its way down is caught by both at once, which is why
         no single command can stop one. See presses.py for the way out.
         """
+        self._advance()
         if self._pulses:
             # A contact, not a state machine. It closes whenever it is
             # told to, which is the whole of what a dry contact does.
-            self._opener.press()
+            self._pulse()
             return
 
         settled = (
-            DoorPosition.CLOSED if self._opener.fully_closed else DoorPosition.OPEN
+            DoorPosition.CLOSED
+            if self._travel <= CLOSED_ENOUGH
+            else DoorPosition.OPEN
         )
         fires = target is not settled and target is not self._remembered()
 
@@ -151,7 +266,7 @@ class SimulatedDoorDevice(DoorDevice):
         self._last_told_at = self._clock.monotonic()
 
         if fires:
-            self._opener.press()
+            self._pulse()
         # Otherwise: silence. Nothing observable says the press did
         # nothing, which is the entire difficulty with this device.
 

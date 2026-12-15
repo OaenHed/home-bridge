@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import logging
 
+from .simulated_door import SimulatedDoor
 from ..declared import DeviceSpec
 from ..device import Clock
+from ..door_controller import DEFAULT_CLOSE_GRACE_SECONDS
 from ..drivers import DeviceDriver
 from ..fields import BOOLEAN, Field, FieldSet
 from ..garagedoor import DOOR_FIELDS, GarageDoor
 from ..iot import IoTDevice
-from ..wired import DEFAULT_CLOSE_GRACE_SECONDS, SimulatedPins, WiredDoor
 
 
 # Its own field, and the only one a simulated door has beyond what any
@@ -84,34 +85,16 @@ class SimulatedDoorDriver(DeviceDriver):
         )
 
     def build(self, spec: DeviceSpec) -> IoTDevice:
-        """A WIRED door over simulated pins, not a simulated MSG100.
-
-        This is the path a client actually drives, so it models the
-        hardware being built rather than the hardware being removed: a
-        dry contact that fires every time, and a sensor at each end of
-        the travel. A stop part way works here because it will work
-        there.
-
-        The MSG100 simulation is still in this package and is now only
-        exercised by the tests that cover DoorController. Nothing offers
-        it to an owner.
-        """
         values = spec.values
-        travel = float(values.get("open_seconds", 12.0))
-        starts_open = bool(values.get("starts_open", False))
-        return WiredDoor(
-            pins=SimulatedPins(
-                clock=self._clock,
-                travel_seconds=travel,
-                starts_open=starts_open,
-            ),
+        return SimulatedDoor(
             clock=self._clock,
             identifier=spec.identifier,
             name=spec.name,
-            open_seconds=travel,
+            open_seconds=float(values.get("open_seconds", 12.0)),
             close_seconds=float(values.get("close_seconds", 11.0)),
             close_grace_seconds=float(
                 values.get("close_grace_seconds", DEFAULT_CLOSE_GRACE_SECONDS)
             ),
+            starts_open=bool(values.get("starts_open", False)),
             logger=self._log.getChild(f"door.{spec.identifier}"),
         )
