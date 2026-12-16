@@ -290,6 +290,73 @@ event than for a press: a refresh follows somebody picking the app up,
 but this follows a car MOVING. An implementation that pulsed would be a
 garage door opened by driving past the house.
 
+## Seeing it on an emulator
+
+```
+tools/emulator-approach.sh
+```
+
+That is the whole procedure. Run it, watch the screen. It drives the
+emulator in from 300 m and the offer fires at the crossing; it reads
+the fence's centre, radius and highlight off the device, so it follows
+whatever is set in Settings rather than carrying a second copy of it.
+Verified working 2026-12-15.
+
+**Do not hand-roll this with `adb emu geo fix`.** It was tried and it
+fails silently, four different ways, each of which looks like "the
+geofence is broken":
+
+- `Fence.inside` starts null, so the first fix of a session is never a
+  crossing. One `geo fix` at the house does nothing, correctly.
+- `Fence.sees` needs the whole accuracy circle on one side, and the
+  emulator always reports `hAcc=5.0`. With a 75 m fence that makes
+  70–80 m a dead band where a fix says nothing at all.
+- `Homecoming` samples at `minTime` 3 s; closer fixes are dropped.
+- **The LAN veto eats it.** A debug build bakes the real LAN address
+  into `BuildConfig`, and an emulator on the house network reaches it,
+  so every arrival is correctly suppressed as "the bridge was already
+  answering". The script cuts the emulator's network for the approach
+  and restores it after — which is what a phone on mobile data looks
+  like thirty metres out.
+
+To check the veto itself rather than the animation, pass
+`--keep-network` and expect **no** offer.
+
+**The offer stands for its full highlight, and nothing else ends it.**
+Not a press, not a redraw. `Announce.arrived` grants the surface, sits
+out the device's highlight, and releases it — the same shape as every
+routine in `press/`. Press the offer and the door travels *full-size*;
+the grid comes back when the clock runs out and at no other moment.
+
+**Prominence is not a property of a look.** It lives on
+`ObservedCanvas.offering`, where a `Press` cannot reach it, and that is
+load-bearing rather than tidy. It used to be a field on `Appearance`
+defaulting to `false`, so every routine building a fresh look — which
+is every `DoorLook` method — revoked the surface without knowing the
+field existed. Pressing the offer collapsed the glyph mid-routine, and
+nothing had decided to do that. A doorbell holding the screen for the
+length of a call needs the same guarantee and would have lost it on the
+first status redraw.
+
+It was not always so, and the bug is worth remembering because it was
+invisible. The view kept `standing`, armed by `LaunchedEffect(offerKey)`
+where `offerKey` was the device id plus the caption, while the canvas
+never stopped offering. So an offer nobody acted on expired in the
+*view* and stayed set in the *data* — and the next arrival built an
+identical key, the effect never re-ran, and nothing drew. Ignore one
+arrival and the following one was silent. One fact, two owners, exactly
+as the rule warns. Pinned by
+`HomewardTest."an arrival nobody acted on does not silence the next one"`.
+
+**If the script shows no offer, suspect the veto before the app.** The
+arrival is vetoed the moment the bridge answers, and the probe has a 2 s
+connect timeout on a fix delivered at GPS's 3 s cadence — so restoring
+the emulator's network too soon after the crossing lets that probe
+succeed and the arrival is suppressed exactly as designed. The script
+waits `AFTER_CROSSING_SECONDS` (10) before restoring for this reason.
+Restoring at ~1 s and at ~4 s both lost that race and looked, every
+time, like a broken geofence.
+
 ## What this is not
 
 - **Not precise.** 5 m fences do not exist: open sky is 3-8 m and a

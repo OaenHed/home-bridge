@@ -35,30 +35,34 @@ class Appearance(
      * do: a control that silently swallows a press reads as broken, and
      * the cure for a broken button is pressing it harder.
      */
-    val pressable: Boolean = true,
-
-    /**
-     * Whether this control is OFFERING itself, and wants the surface.
-     *
-     * The tile holds nine slots and this says "give me all of them".
-     * Arriving home is the case it exists for: an offer that has to be
-     * noticed and acted on from a driver's seat cannot be a caption
-     * under a grid of nine identical squares. One glyph at nine times
-     * the size is a target somebody can hit without looking for it.
-     *
-     * It is a property of the LOOK rather than an instruction to the
-     * view, for the same reason the colour is. The object that knows
-     * what happened says so; the surface decides what nine slots'
-     * worth of space actually looks like, and how long it is held -
-     * see HomeSurface.offerMillis.
-     *
-     * It ends by itself. Any later look replaces this one, so pressing
-     * the offer returns the grid as a consequence of the press being
-     * drawn rather than through anything that has to remember to tidy
-     * up.
-     */
-    val offering: Boolean = false
+    val pressable: Boolean = true
 ) {
+
+    // `offering` lived here and does not any more.
+    //
+    // It said "this control wants the whole surface", and it was a
+    // property of the LOOK - which meant every routine that drew
+    // anything decided it, by DEFAULT, without knowing the field
+    // existed. The constructor defaulted it to false and every
+    // DoorLook method builds a fresh Appearance, so asking(),
+    // unavailable() and showing() all silently revoked a surface
+    // somebody else had granted. Press the offer and the glyph
+    // collapsed mid-routine: the press never decided to give the
+    // space back, it just failed to mention it.
+    //
+    // The old doc called that a feature - "pressing the offer returns
+    // the grid as a consequence of the press being drawn" - and it is
+    // the exact shape the house rule exists to prevent. Not "is this
+    // correct now" but "could this be made incorrect from outside":
+    // anything drawing to the canvas could end the offer, and nothing
+    // obliged it to mean to.
+    //
+    // The grant belongs to whoever gave it, and ends when its time is
+    // up and for no other reason. It lives on ObservedCanvas now, where
+    // a Press cannot reach it - see ObservedCanvas.offering. A doorbell
+    // holding the surface for the length of a call needs exactly the
+    // same guarantee, and would have lost it here on the first status
+    // redraw.
 
     /**
      * This look, in one line, for a trace.
@@ -89,8 +93,7 @@ class Appearance(
             colour = colour,
             motion = Motion.BLINKING,
             caption = caption,
-            pressable = pressable,
-            offering = offering
+            pressable = pressable
         )
     }
 
@@ -114,27 +117,30 @@ class Appearance(
             colour = colour,
             motion = motion,
             caption = words,
-            pressable = pressable,
-            offering = offering
+            pressable = pressable
         )
     }
 
     /**
-     * The same look, saying [words], and asking for the whole surface.
+     * The same look, with nothing said about it.
      *
-     * The difference between this and [saying] is the difference between
-     * telling somebody something and putting it in front of them. A
-     * remark is for a thing that happened; this is for a thing on
-     * offer, which somebody is meant to be able to ACT on - and on a
-     * car that means a target big enough to hit at a glance.
+     * The other end of [saying], and the only reason it exists: a
+     * greeting is about an arrival, so when the arrival is over the
+     * words go with it rather than leaving the screen welcoming
+     * somebody who came in ten minutes ago.
+     *
+     * It says nothing about the surface. Prominence is not a property
+     * of a look any more - see the note at the top of this class - so
+     * taking the words down and taking the space back are two separate
+     * acts by two different owners, which is what stops a routine
+     * doing the second by accident while meaning the first.
      */
-    fun arriving(words: String): Appearance {
+    fun unsaid(): Appearance {
         return Appearance(
             colour = colour,
             motion = motion,
-            caption = words,
-            pressable = pressable,
-            offering = true
+            caption = null,
+            pressable = pressable
         )
     }
 
@@ -158,8 +164,7 @@ class Appearance(
             colour = colour,
             motion = Motion.STEADY,
             caption = caption,
-            pressable = pressable,
-            offering = offering
+            pressable = pressable
         )
     }
 
@@ -167,9 +172,6 @@ class Appearance(
         val parts = mutableListOf("colour=$colour", "motion=$motion")
         if (!pressable) {
             parts += "unpressable"
-        }
-        if (offering) {
-            parts += "offering"
         }
         if (caption != null) {
             parts += "\"$caption\""

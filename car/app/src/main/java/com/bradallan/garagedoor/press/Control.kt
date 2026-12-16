@@ -25,6 +25,12 @@ class Control(
      */
     @androidx.annotation.DrawableRes val badge: Int? = null,
     private val canvas: ObservedCanvas,
+    /**
+     * The one big surface this control can ask for. Shared with every
+     * other control in the section, which is what lets the newest
+     * claim win - see [Stage].
+     */
+    private val theStage: Stage,
     startup: Press,
     /**
      * Records that a press arrived and which object answered for it.
@@ -77,6 +83,43 @@ class Control(
 
     /** What the screen draws. The canvas, never the current object. */
     val appearance: StateFlow<Appearance> = canvas.appearance
+
+    /**
+     * Who has the surface right now, and how much of it.
+     *
+     * Exposed rather than answered, because "am I large" is not a
+     * question one control can answer privately - there is one screen
+     * and the claims on it are arbitrated in one place. See [Stage].
+     */
+    val stage: StateFlow<Claim?> = theStage.claim
+
+    /**
+     * Ask for room, for as long as whoever asks keeps it.
+     *
+     * Open to a device that needs more than a glyph - a camera asking
+     * for [Extent.SCREEN] while a call is live. It is deliberately on
+     * the Control and not on the Canvas: drawing and claiming space
+     * are different acts, and the whole reason the offer used to
+     * collapse under a press was that one implied the other.
+     */
+    fun take(extent: Extent, dwell: Dwell) {
+        theStage.claim(id, extent, dwell)
+    }
+
+    /**
+     * Give the stage back, leaving everything else alone.
+     *
+     * What ends a [Dwell.UntilDismissed] claim - a camera whose call
+     * is over, or somebody closing it. Separate from [withdraw]
+     * because that one also takes a greeting down, and a dismissal has
+     * no greeting to tidy: the content was the message.
+     *
+     * Polite in the same way, and for the same reason: it releases
+     * nothing if something else has claimed the stage since.
+     */
+    fun dismiss() {
+        theStage.release(id)
+    }
 
     /**
      * Something pressed it. Startup is the same thing: the system issues
@@ -136,11 +179,31 @@ class Control(
      * has changed - it is simply being put in front of somebody who has
      * just arrived, with one press between them and the door.
      *
-     * It ends on its own: the surface holds it for a while, and any
-     * press draws a new look over it.
+     * It ends by being replaced - a press draws a new look over it -
+     * or, when nobody acts, by [withdraw].
      */
     fun announce(words: String) {
         canvas.announce(words)
+    }
+
+    /**
+     * Stop offering: give the stage back and take the greeting down.
+     *
+     * Paired with [announce] and called by whoever made the offer, once
+     * its welcome is up - and by nothing else. A press does not end an
+     * offer, and neither does drawing: the clock does, or somebody else
+     * claiming the stage.
+     *
+     * Both halves decline politely if they are no longer ours. The
+     * stage is released only if still held by this control, so a
+     * garage's 45 second timer cannot clear a doorbell call that took
+     * over at second 20; the words go only if they are still the ones
+     * we put up, so a press that has since written "Opening..." keeps
+     * its own status line.
+     */
+    fun withdraw() {
+        theStage.release(id)
+        canvas.unsay()
     }
 
     /**

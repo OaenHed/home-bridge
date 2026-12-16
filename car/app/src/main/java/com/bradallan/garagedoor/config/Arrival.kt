@@ -1,6 +1,9 @@
 package com.bradallan.garagedoor.config
 
 import com.bradallan.garagedoor.press.Control
+import com.bradallan.garagedoor.press.Extent
+import com.bradallan.garagedoor.press.Dwell
+import kotlinx.coroutines.delay
 
 /**
  * What a device does about having arrived home.
@@ -54,10 +57,59 @@ interface Arrival {
  * would act on from a driver's seat. The whole point of noticing an
  * arrival is that the door is one press away when you look up.
  */
-class Announce(private val words: String) : Arrival {
+class Announce(
+    private val words: String,
+    /**
+     * How long the offer stands before it takes itself down.
+     *
+     * The device's own figure - see Geofence.highlightMillis - handed
+     * in rather than looked up, because an Arrival has no settings and
+     * should not grow any.
+     */
+    private val holdMillis: Long
+) : Arrival {
 
+    /**
+     * Put it up, sit out its welcome, take it down.
+     *
+     * The same shape as every routine in `press`: it runs to the end
+     * and returns when there is nothing left to do, rather than
+     * arranging for something to happen later. Nothing ticks it and
+     * nothing polls it.
+     *
+     * **The withdrawal is why this suspends at all**, and it is not
+     * decoration. The offer used to be put up and left up: `offering`
+     * stayed set for the life of the control while the VIEW kept a
+     * private timer deciding whether to honour it. The two could not
+     * disagree visibly - the screen looked right - but the next arrival
+     * built an identical look, so the view's timer never re-armed and
+     * the offer was silently skipped. One ignored arrival latched the
+     * following one off.
+     *
+     * [Control.withdraw] declines if anything else has drawn since, so
+     * the ordinary ending - somebody presses the offer and the press
+     * draws over it - still happens by replacement, with nothing here
+     * having to know it did.
+     */
     override suspend fun arrived(control: Control) {
         control.announce(words)
+        // SLOTS, not SCREEN: a garage wants a target it can be hit on,
+        // and one glyph at nine slots' size already is one. Taking the
+        // heading and the caption as well would cost the words that
+        // say WHICH device is greeting you - the half that stops
+        // "Welcome home" being about any of nine squares.
+        //
+        // [holdMillis] is passed to the claim and then waited on
+        // below: ONE figure, used twice, so the line the surface draws
+        // and the moment this releases cannot drift apart.
+        control.take(Extent.SLOTS, Dwell.Timed(holdMillis))
+        try {
+            delay(holdMillis)
+        } finally {
+            // Also on cancellation - the screen going away must not
+            // leave the control asking for a surface it will not get.
+            control.withdraw()
+        }
     }
 }
 

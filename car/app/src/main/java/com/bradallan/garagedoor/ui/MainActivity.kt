@@ -209,6 +209,7 @@ private fun HomeScreen(config: HomeConfig, onSettings: () -> Unit) {
                     title = config.section.title,
                     controls = controls,
                     surface = surface,
+                    stage = config.stage,
                     highlightMillis = config::highlightMillis,
                     onSettings = onSettings,
                     onPress = { control -> scope.launch { control.press() } },

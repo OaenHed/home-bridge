@@ -4,6 +4,7 @@ import com.bradallan.garagedoor.MainDispatcherRule
 import com.bradallan.garagedoor.R
 import com.bradallan.garagedoor.net.DoorStatus
 import com.bradallan.garagedoor.press.Appearance
+import com.bradallan.garagedoor.press.Stage
 import com.bradallan.garagedoor.press.Control
 import com.bradallan.garagedoor.press.ObservedCanvas
 import com.bradallan.garagedoor.press.Reply
@@ -92,6 +93,7 @@ class InterruptibleTest {
         val pulses = Pulses(assumeClosed = true)
         return Control(
             id = "garage", name = "Garage", glyph = 0, canvas = canvas,
+            theStage = Stage(),
             startup = Assuming(canvas, opener, look, pulses, look.assumedShut(), FLASH)
         )
     }

@@ -56,6 +56,12 @@ class ObservedCanvas(
     private val name: String = ""
 ) : Canvas {
 
+    /**
+     * The words [announce] put up, so [withdraw] knows whether they
+     * are still its to take down.
+     */
+    private var greeting: String? = null
+
     private val shown = MutableStateFlow(initial)
 
     val appearance: StateFlow<Appearance> = shown.asStateFlow()
@@ -77,7 +83,29 @@ class ObservedCanvas(
      * colour could repeat it.
      */
     fun announce(words: String) {
-        show(shown.value.arriving(words))
+        greeting = words
+        show(shown.value.saying(words))
+    }
+
+    /**
+     * Take the greeting down, if it is still the one we put up.
+     *
+     * Says nothing about the surface - that is the [Stage]'s, claimed
+     * and released by the control rather than implied by what is
+     * drawn. Two separate acts, deliberately: surrendering the screen
+     * by accident while meaning only to stop saying something is
+     * exactly the failure this split exists to prevent.
+     *
+     * The check matters. A press during the offer replaces "Welcome
+     * home" with "Opening...", and clearing that at the 45 second mark
+     * would be this method tidying up after a routine that is still
+     * running.
+     */
+    fun unsay() {
+        if (shown.value.caption == greeting) {
+            show(shown.value.unsaid())
+        }
+        greeting = null
     }
 
     override fun show(look: Appearance) {

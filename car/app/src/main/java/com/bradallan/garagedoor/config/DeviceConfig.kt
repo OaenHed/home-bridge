@@ -197,7 +197,11 @@ abstract class DeviceConfig(
      * it entirely.
      */
     open fun arrival(words: String): Arrival {
-        return Announce(words)
+        // The hold comes from this device's OWN fence, which is where
+        // the owner set it, rather than being passed down from whoever
+        // is building the watch. A device that answers for how it
+        // greets you should answer for how long, too.
+        return Announce(words, geofence.highlightMillis)
     }
 
     /**

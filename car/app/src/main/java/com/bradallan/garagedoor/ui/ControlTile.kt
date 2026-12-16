@@ -1,6 +1,8 @@
 package com.bradallan.garagedoor.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -46,8 +49,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bradallan.garagedoor.R
 import com.bradallan.garagedoor.press.Appearance
+import com.bradallan.garagedoor.press.Claim
 import com.bradallan.garagedoor.press.Control
+import com.bradallan.garagedoor.press.Dwell
+import com.bradallan.garagedoor.press.Extent
 import com.bradallan.garagedoor.press.Motion
+import com.bradallan.garagedoor.press.Stage
 import kotlinx.coroutines.delay
 
 private const val SLOT_COUNT = 9
@@ -91,6 +98,15 @@ fun ControlTile(
     controls: List<Control>,
     surface: HomeSurface,
     /**
+     * Who currently has the big surface, and how much of it.
+     *
+     * One per section, beside [surface] and for the same reason: both
+     * are facts about the SCREEN rather than about any device on it.
+     * Reaching it through one of the controls would work and would be
+     * a lie about where it lives.
+     */
+    stage: Stage,
+    /**
      * How long this control holds the screen when it arrives.
      *
      * Per control, because each device's fence is its own: a garage
@@ -112,25 +128,27 @@ fun ControlTile(
     // between frames.
     val looks = controls.map { it.appearance.collectAsStateWithLifecycle() }
 
-    // The control offering itself, if any, and there is never more
-    // than one: at most one device watches for arriving, which is a
-    // property of how that is stored rather than a rule anybody
-    // maintains. See WatchedDevice.
-    val offered = controls.indices.firstOrNull { looks[it].value.offering }
-    val offerKey = offered?.let { controls[it].id + ":" + looks[it].value.caption }
-
-    // The offer expires on its own device's clock. Without this a false
-    // trigger - a road driven past without stopping - would hold the
-    // grid hostage until somebody pressed something.
-    var standing by remember { mutableStateOf(false) }
-    LaunchedEffect(offerKey) {
-        standing = offerKey != null
-        if (offered != null) {
-            delay(highlightMillis(controls[offered]))
-            standing = false
-        }
+    // Who has the surface and how much of it. ONE question with one
+    // answer, asked of the stage rather than of each control.
+    //
+    // Two things used to decide it and both were wrong. The view kept a
+    // `standing` timer of its own, armed from the id plus the caption,
+    // so an offer nobody acted on latched the next one off. And the
+    // grant itself was a field on Appearance, which every routine reset
+    // by default - so pressing the offer collapsed the glyph
+    // mid-routine, having never decided to.
+    //
+    // Now a claim is made by whoever has reason, lasts until they
+    // release it or somebody else claims, and says how much room it
+    // wants. A claimant that is no longer on screen - a device removed
+    // in settings while its offer stood - reads as nobody, which is
+    // why this matches by id rather than trusting the claim alone.
+    val claim by stage.claim.collectAsStateWithLifecycle()
+    val claimant = claim?.let { held ->
+        controls.indices.firstOrNull { controls[it].id == held.who }
     }
-    val offering = if (standing) offered else null
+    val extent = claim?.extent.takeIf { claimant != null } ?: Extent.GRID
+    val offering = if (extent == Extent.SLOTS) claimant else null
 
     val speaking = if (offering != null) {
         // It names itself: "Welcome home" under a single glyph could
@@ -150,6 +168,20 @@ fun ControlTile(
             )
             .padding(surface.padding)
     ) {
+        // SCREEN gives up the furniture as well, which is the whole
+        // difference from SLOTS. A video feed should spend every pixel
+        // on the picture: a heading over a face at the door is space
+        // taken from the only thing anybody is looking at. Anything
+        // smaller keeps its heading and its caption, because for a
+        // glyph the words are half the message.
+        if (extent == Extent.SCREEN && claimant != null) {
+            FullSection(controls[claimant], looks[claimant].value, onPress)
+            // At the bottom of what was claimed, which for SCREEN is
+            // the whole section.
+            claim?.let { DwellLine(it) }
+            return@Column
+        }
+
         TileHeading(title, surface, onSettings)
         Spacer(Modifier.height(surface.padding))
         if (offering != null) {
@@ -171,8 +203,133 @@ fun ControlTile(
                 surface.remarkMillis()
             }
         )
+        // Under the caption, which is the bottom of what a SLOTS claim
+        // actually occupies - the words are part of the offer, so the
+        // measure of how long it has left belongs below them rather
+        // than between them and the glyph.
+        if (offering != null) {
+            claim?.let { DwellLine(it) }
+        }
     }
 }
+
+/**
+ * How long is left of a timed claim, as a line that shortens.
+ *
+ * A countdown you read is a number somebody has to do arithmetic on
+ * while driving. A line that is getting shorter says the same thing at
+ * a glance and needs no units: it is nearly gone or it is not.
+ *
+ * Thin and dim on purpose. It is furniture about something ELSE on the
+ * screen, and the moment it competes with the glyph it is costing more
+ * than it tells.
+ *
+ * **Keyed on the claim's issue**, which is the whole reason Stage
+ * numbers them. Two arrivals produce otherwise identical claims - same
+ * device, same extent, same 45 seconds - and a key built from equal
+ * values never changes, so the animation would not restart and the
+ * second arrival would show a line already at zero. That is the exact
+ * bug this app had in a different place; it does not get to happen
+ * twice.
+ *
+ * Nothing here decides WHEN the claim ends. The claimant counts its own
+ * time out and releases; this draws the same figure so the two cannot
+ * disagree.
+ */
+@Composable
+private fun DwellLine(claim: Claim) {
+    val dwell = claim.dwell
+    if (dwell !is Dwell.Timed) {
+        // UntilDismissed has nothing to show. A bar that never
+        // progresses is furniture, and one promising an end that never
+        // comes is a lie.
+        return
+    }
+
+    val left = remember(claim.issue) { Animatable(1f) }
+    LaunchedEffect(claim.issue) {
+        left.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(dwell.millis.toInt(), easing = LinearEasing)
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(DWELL_LINE)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(left.value)
+                .height(DWELL_LINE)
+                .background(colorResource(R.color.polestar_accent).copy(alpha = DWELL_ALPHA))
+        )
+    }
+}
+
+/** Thin enough to read as a measure rather than as an element. */
+private val DWELL_LINE = 2.dp
+
+/**
+ * How strongly the line shows, against the accent it is drawn in.
+ *
+ * The colour is [R.color.polestar_accent] - the palette's orange,
+ * already there rather than a fifth hue invented for one rule. Held
+ * back from full strength because this measures something ELSE on the
+ * screen: at full accent it competes with a glyph wearing the same
+ * colour, and an open door and a countdown should not read as the same
+ * kind of fact.
+ */
+private const val DWELL_ALPHA = 0.6f
+
+/**
+ * One control, given the entire section.
+ *
+ * [Extent.SCREEN]: no heading, no status line, no grid - everything
+ * available, for content whose size is the point. A doorbell's video
+ * is the case it exists for.
+ *
+ * It draws the device the same way every other surface does, through
+ * DeviceGlyph, which is what a camera will replace with its own
+ * picture when there is one. Until then a device asking for the whole
+ * section gets a very large glyph, which is honest: the mechanism is
+ * real and the content is not here yet.
+ */
+@Composable
+private fun FullSection(
+    control: Control,
+    look: Appearance,
+    onPress: (Control) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .clickable(enabled = look.pressable) { onPress(control) },
+        contentAlignment = Alignment.Center
+    ) {
+        DeviceGlyph(
+            glyph = control.glyph,
+            badge = control.badge,
+            tint = look.colour,
+            size = SCREEN_GLYPH,
+            name = control.name,
+            alpha = alphaFor(look.motion)
+        )
+    }
+}
+
+/**
+ * How big a glyph gets when it has the whole section.
+ *
+ * A placeholder with a number, deliberately: the thing that wants this
+ * extent is a video feed, which will size itself. A glyph has no
+ * natural "as large as possible" - scaled to the full width it reads
+ * as a mistake rather than as emphasis, the same reason
+ * OFFER_GLYPH_FRACTION is below 1.
+ */
+private val SCREEN_GLYPH = 220.dp
 
 /**
  * One control, taking the whole grid.
@@ -191,10 +348,18 @@ fun ControlTile(
  * It occupies exactly the space the grid did, so nothing below it
  * moves.
  *
- * It decides nothing. Whether to be here at all is the look's
- * (Appearance.offering), how long is the device's
+ * It decides nothing. Whether to be here at all is the CONTROL's
+ * (Control.offering, granted on its canvas), how long is the device's
  * (Geofence.highlightMillis), and what a press means is the control's,
  * exactly as in a slot.
+ *
+ * **A press does not end it.** The routine a press starts draws into
+ * this surface and keeps it - the door travels full-size and the grid
+ * returns when the offer's own clock runs out. It used to collapse the
+ * instant anything was drawn, because prominence was a field on the
+ * look that every routine reset by default; the press never decided
+ * to hand the space back, it just never mentioned it. See the note on
+ * Appearance.
  */
 @Composable
 private fun OfferedControl(

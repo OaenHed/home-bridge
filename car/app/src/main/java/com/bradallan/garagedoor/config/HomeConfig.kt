@@ -9,6 +9,7 @@ import com.bradallan.garagedoor.net.Presence
 import com.bradallan.garagedoor.press.Appearance
 import com.bradallan.garagedoor.press.Control
 import com.bradallan.garagedoor.press.ObservedCanvas
+import com.bradallan.garagedoor.press.Stage
 import com.bradallan.garagedoor.R
 
 /**
@@ -111,6 +112,17 @@ class HomeConfig(context: Context) {
     val presence = Presence(lanAddresses = { section.addresses.lan })
 
     /**
+     * The one big surface, and whoever currently has it.
+     *
+     * Built here because it belongs to the SECTION rather than to any
+     * device - there is one screen, and nine controls each holding
+     * their own answer to "am I large" would be nine answers to one
+     * question. Every Control is handed this same instance, so the
+     * newest claim wins without anybody arbitrating.
+     */
+    val stage = Stage()
+
+    /**
      * Every family this build can drive.
      *
      * A device whose family is not in here is left out of the grid and
@@ -166,6 +178,10 @@ class HomeConfig(context: Context) {
                 glyph = device.glyph,
                 badge = device.badge,
                 canvas = canvas,
+                // One stage, shared by every control in the section,
+                // because there is one screen. Handing each its own
+                // would be nine answers to "who is large right now".
+                theStage = stage,
                 startup = device.startup(canvas),
                 trace = trace
             )

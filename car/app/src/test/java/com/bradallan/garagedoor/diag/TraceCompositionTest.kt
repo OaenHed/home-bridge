@@ -14,6 +14,7 @@ import com.bradallan.garagedoor.press.AtRest
 import com.bradallan.garagedoor.press.Control
 import com.bradallan.garagedoor.press.ObservedCanvas
 import com.bradallan.garagedoor.press.Press
+import com.bradallan.garagedoor.press.Stage
 import com.bradallan.garagedoor.press.Reply
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -87,6 +88,7 @@ class TraceCompositionTest {
             name = "Garage",
             glyph = R.drawable.ic_house_badge,
             canvas = canvas,
+            theStage = Stage(),
             startup = resting,
             trace = trace
         )
@@ -136,6 +138,7 @@ class TraceCompositionTest {
             name = "Garage",
             glyph = R.drawable.ic_house_badge,
             canvas = canvas,
+            theStage = Stage(),
             startup = object : Press {
                 override suspend fun interrupt(): Press = successor
                 override fun describe(): String = "TheFirstThing"
